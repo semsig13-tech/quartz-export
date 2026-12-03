@@ -541,17 +541,17 @@ function siteAssetPath(path: string, doc: Doc): string {
   const page = new URL(doc.url, location.origin)
   const baseSegments = page.pathname.split("/").filter(Boolean)
   const basePrefix = baseSegments.length > 1 ? "/" + baseSegments[0] : ""
-  const normalized = path.replace(/^\\/+/, "")
+  const normalized = path.replace(/^\/+/, "")
   return new URL((basePrefix || "") + "/" + normalized, location.origin).href
 }
 
 function resolveAssetUrl(source: string, doc: Doc): string {
-  const cleaned = source.trim().replace(/^<|>$/g, "").replace(/\\\\/g, "/")
+  const cleaned = source.trim().replace(/^<|>$/g, "").replace(/\\/g, "/")
   if (/^(https?:|data:|blob:)/i.test(cleaned)) return cleaned
   const pageUrl = new URL(doc.url, location.origin)
-  const pathOnly = cleaned.split(/[?#]/, 1)[0].replace(/^\\/+/, "")
-  const normalized = pathOnly.replace(/^content\\//i, "")
-  if (/^(media|files|static)\\//i.test(normalized)) return siteAssetPath(normalized, doc)
+  const pathOnly = cleaned.split(/[?#]/, 1)[0].replace(/^\/+/, "")
+  const normalized = pathOnly.replace(/^content\//i, "")
+  if (/^(media|files|static)\//i.test(normalized)) return siteAssetPath(normalized, doc)
   return new URL(cleaned, pageUrl).href
 }
 
@@ -561,13 +561,13 @@ function resolveAssetUrl(source: string, doc: Doc): string {
  * basename because two folders may contain different files with the same name.
  */
 function resolveAssetCandidates(source: string, doc: Doc): string[] {
-  const cleaned = source.trim().replace(/^<|>$/g, "").replace(/\\\\/g, "/")
+  const cleaned = source.trim().replace(/^<|>$/g, "").replace(/\\/g, "/")
   if (/^(https?:|data:|blob:)/i.test(cleaned)) return [cleaned]
   const pageUrl = new URL(doc.url, location.origin)
-  const pathOnly = cleaned.split(/[?#]/, 1)[0].replace(/^\\/+/, "")
-  const normalized = pathOnly.replace(/^content\\//i, "")
+  const pathOnly = cleaned.split(/[?#]/, 1)[0].replace(/^\/+/, "")
+  const normalized = pathOnly.replace(/^content\//i, "")
   const candidates: string[] = [resolveAssetUrl(cleaned, doc)]
-  if (/^(media|files|static)\\//i.test(normalized)) {
+  if (/^(media|files|static)\//i.test(normalized)) {
     candidates.push(siteAssetPath(normalized, doc))
   } else {
     // Preserve all path segments from the Markdown/Obsidian target.
