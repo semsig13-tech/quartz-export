@@ -4,10 +4,8 @@ import {
   ImageRun, Table, TableRow, TableCell, WidthType, BorderStyle,
   ExternalHyperlink, InternalHyperlink, Bookmark,
 } from "docx"
-import html2pdf from "html2pdf.js"
 import katex from "katex"
 import html2canvas from "html2canvas"
-import { jsPDF } from "jspdf"
 
 declare global {
   interface Window {
