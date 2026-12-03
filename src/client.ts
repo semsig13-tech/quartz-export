@@ -383,7 +383,7 @@ function selectExplorerEntries(tree: HTMLElement, docs: Doc[], selector: string)
   for (const box of tree.querySelectorAll<HTMLInputElement>("input[data-slug]")) {
     const doc = docs.find((item) => item.slug === box.dataset.slug)
     box.checked = Boolean(doc && hrefs.has(normalizePath(new URL(doc.url, location.origin).pathname)))
-    updateFolderState(box.closest(".tdoc-export-folder")!)
+    updateFolderStates(tree)
   }
 }
 
@@ -470,7 +470,7 @@ function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
 async function markdownHtml(doc: Doc, links: LinkContext) {
   let source = doc.markdown.replace(/!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
     (_all, target: string, alt?: string) => "![" + (alt ?? target.trim()) + "](" + resolveAssetUrl(target.trim(), doc) + ")")
-  source = source.replace(/(?<!!)\\[\\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_all, target: string, alias?: string) => {
+  source = source.replace(/(?<!!)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_all, target: string, alias?: string) => {
     const href = resolveWikiTarget(target, doc, links)
     const label = alias?.trim() || target.split("#").pop()?.trim() || target.split("/").pop() || target
     return "[" + label + "](" + href + ")"
