@@ -347,8 +347,11 @@ function renderTree(root: HTMLElement, docs: Doc[]) {
     node.docs.push(doc)
   }
   const renderNode = (node: TreeNode): string => {
-    const folders = [...node.folders.values()].sort((a,b)=>a.name.localeCompare(b.name,"ru"))
-    const files = [...node.docs].sort((a,b)=>a.title.localeCompare(b.title,"ru"))
+    // Match quartz-community/explorer default ordering: folders first,
+    // then titles in natural (numeric), case-insensitive locale order.
+    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })
+    const folders = [...node.folders.values()].sort((a,b)=>collator.compare(a.name,b.name))
+    const files = [...node.docs].sort((a,b)=>collator.compare(a.title,b.title))
     return [...folders.map(folder => {
       const id=idFor("folder:"+folder.path)
       return `<div class="tdoc-export-folder" data-folder-node="${escapeAttr(folder.path)}">
@@ -526,30 +529,45 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
   return html
 }
 
-function resolveAssetUrl(source: string, doc: Doc) {
-  const cleaned = source.trim().replace(/^<|>$/g, "").replace(/\\/g, "/")
-  if (/^(https?:|data:|blob:)/i.test(cleaned)) return cleaned
-  const pageUrl = new URL(doc.url, location.origin)
-  const segments = pageUrl.pathname.split("/").filter(Boolean)
-  const prefix = segments.length > 1 ? "/" + segments[0] : ""
-  let target = cleaned.replace(/^\/+/, "").replace(/^content\//i, "").replace(/^(?:\.\.\/|\.\/)*media\//i, "media/")
-  if (cleaned.startsWith(prefix + "/")) return new URL(cleaned, location.origin).href
-  if (/^(media|files|static)\//i.test(target)) return new URL(prefix + "/" + target, location.origin).href
-  if (!target.includes("/") && /\.(png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(target)) target = "media/" + target
-  return new URL(target, pageUrl).href
+function siteAssetPath(path: string, doc: Doc): string {
+  const page = new URL(doc.url, location.origin)
+  const baseSegments = page.pathname.split("/").filter(Boolean)
+  const basePrefix = baseSegments.length > 1 ? "/" + baseSegments[0] : ""
+  const normalized = path.replace(/^\\/+/, "")
+  return new URL((basePrefix || "") + "/" + normalized, location.origin).href
 }
 
+function resolveAssetUrl(source: string, doc: Doc): string {
+  const cleaned = source.trim().replace(/^<|>$/g, "").replace(/\\\\/g, "/")
+  if (/^(https?:|data:|blob:)/i.test(cleaned)) return cleaned
+  const pageUrl = new URL(doc.url, location.origin)
+  const pathOnly = cleaned.split(/[?#]/, 1)[0].replace(/^\\/+/, "")
+  const normalized = pathOnly.replace(/^content\\//i, "")
+  if (/^(media|files|static)\\//i.test(normalized)) return siteAssetPath(normalized, doc)
+  return new URL(cleaned, pageUrl).href
+}
+
+/**
+ * Resolve the exact path authored in Markdown first. For Obsidian attachments,
+ * also try that same relative path under content/media; never fall back to a
+ * basename because two folders may contain different files with the same name.
+ */
 function resolveAssetCandidates(source: string, doc: Doc): string[] {
-  const primary = resolveAssetUrl(source, doc)
-  const candidates = [primary]
-  try {
-    const parsed = new URL(source, new URL(doc.url, location.origin))
-    const prefix = new URL(doc.url, location.origin).pathname.split("/").filter(Boolean)[0]
-    const basename = decodeURIComponent(parsed.pathname.split("/").pop() ?? "")
-    if (basename && /\.(png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(basename)) {
-      candidates.push(new URL(`/${prefix ? prefix + "/" : ""}media/${encodeURIComponent(basename)}`, location.origin).href)
-    }
-  } catch {}
+  const cleaned = source.trim().replace(/^<|>$/g, "").replace(/\\\\/g, "/")
+  if (/^(https?:|data:|blob:)/i.test(cleaned)) return [cleaned]
+  const pageUrl = new URL(doc.url, location.origin)
+  const pathOnly = cleaned.split(/[?#]/, 1)[0].replace(/^\\/+/, "")
+  const normalized = pathOnly.replace(/^content\\//i, "")
+  const candidates: string[] = [resolveAssetUrl(cleaned, doc)]
+  if (/^(media|files|static)\\//i.test(normalized)) {
+    candidates.push(siteAssetPath(normalized, doc))
+  } else {
+    // Preserve all path segments from the Markdown/Obsidian target.
+    const attachmentPath = normalized.includes("/") ? normalized : normalized
+    candidates.push(siteAssetPath("media/" + attachmentPath, doc))
+    // Some notes use paths relative to the media root, e.g. [[Device/photo.png]].
+    if (!normalized.startsWith("../")) candidates.push(siteAssetPath("media/" + normalized.replace(/^(?:\\.\\.\\/)+/, ""), doc))
+  }
   return [...new Set(candidates)]
 }
 
