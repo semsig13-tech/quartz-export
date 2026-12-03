@@ -54,6 +54,14 @@ function makeClientConfig(baseUrl: string, options: {
   }
 }
 
+async function collectFiles(directory: string, outputFiles: string[]): Promise<void> {
+  for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+    const target = path.join(directory, entry.name)
+    if (entry.isDirectory()) await collectFiles(target, outputFiles)
+    else outputFiles.push(target)
+  }
+}
+
 export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions = {}) => {
   const options = { ...DEFAULTS, ...userOptions }
   const manifestPath = safeAssetPath(options.manifestPath, DEFAULTS.manifestPath)
@@ -117,6 +125,21 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
       await copyAsset(path.join(pluginRoot, "../static/icon-dark.svg"), iconPathDark)
       if (cssPath) await copyAsset(path.join(pluginRoot, "../static/export.css"), cssPath)
       if (themePath) await copyAsset(path.join(pluginRoot, "../themes/export-theme.xml"), themePath)
+      // Publish content/media as a stable root-level asset directory. Markdown links
+      // are authored from many nested folders, so keeping their original relative
+      // paths is not reliable after Quartz rewrites page URLs.
+      const mediaSource = path.join(process.cwd(), "content", "media")
+      try {
+        await fs.access(mediaSource)
+        const mediaTarget = path.join(outputRoot, "media")
+        await fs.mkdir(mediaTarget, { recursive: true })
+        await fs.cp(mediaSource, mediaTarget, { recursive: true, force: true })
+        await collectFiles(mediaTarget, outputFiles)
+      } catch {
+        // Some TDOC installations keep media elsewhere; the client still tries
+        // the page-relative URL as a fallback.
+      }
+
       await copyAsset(path.join(pluginRoot, "../node_modules/katex/dist/katex.min.css"), "static/katex/katex.min.css")
       const fontOutput = path.join(outputRoot, "static/katex/fonts")
       await fs.cp(path.join(pluginRoot, "../node_modules/katex/dist/fonts"), fontOutput, { recursive: true })
