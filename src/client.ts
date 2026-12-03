@@ -758,17 +758,26 @@ async function exportPdf(docs: Doc[], options: ExportOptions, theme: Theme, link
     let hasPage = false
     let pageCount = 0
     const anchorPositions = new Map<string, { page: number; top: number }>()
+    const renderedTargets: Array<{ target: HTMLElement; canvas: HTMLCanvasElement; sliceHeight: number; basePage: number }> = []
     for (const target of [...wrapper.children] as HTMLElement[]) {
       const canvas = await html2canvas(target, { scale: 1.5, useCORS: true, allowTaint: false, backgroundColor: "#ffffff", logging: false, windowWidth: Math.max(900, wrapper.scrollWidth), scrollX: 0, scrollY: 0 })
       if (!canvas.width || !canvas.height) continue
       const sliceHeight = Math.max(1, Math.floor(canvas.width * pageHeight / pageWidth))
+      renderedTargets.push({ target, canvas, sliceHeight, basePage: pageCount })
+      const targetRect = target.getBoundingClientRect()
+      const scaleY = canvas.height / Math.max(1, targetRect.height)
+      target.querySelectorAll<HTMLElement>("[id]").forEach(element => {
+        const y = Math.max(0, (element.getBoundingClientRect().top - targetRect.top) * scaleY)
+        anchorPositions.set(element.id, { page: pageCount + Math.floor(y / sliceHeight), top: top + (y % sliceHeight) * pageWidth / canvas.width })
+      })
+      pageCount += Math.ceil(canvas.height / sliceHeight)
+    }
+    pageCount = 0
+    for (const rendered of renderedTargets) {
+      const { target, canvas, sliceHeight } = rendered
       const targetRect = target.getBoundingClientRect()
       const scaleY = canvas.height / Math.max(1, targetRect.height)
       const basePage = pageCount
-      target.querySelectorAll<HTMLElement>("[id]").forEach(element => {
-        const y = Math.max(0, (element.getBoundingClientRect().top - targetRect.top) * scaleY)
-        anchorPositions.set(element.id, { page: basePage + Math.floor(y / sliceHeight), top: top + (y % sliceHeight) * pageWidth / canvas.width })
-      })
       const linksInTarget = [...target.querySelectorAll<HTMLAnchorElement>("a[href]")].map(anchor => ({
         href: anchor.getAttribute("href") ?? "",
         rect: anchor.getBoundingClientRect(),
