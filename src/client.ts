@@ -438,9 +438,53 @@ async function loadTheme(url?: string): Promise<Theme> {
   return theme
 }
 
-async function markdownHtml(doc: Doc) {
+function createLinkContext(selected: Doc[], allDocs: Doc[]): LinkContext {
+  return {
+    selectedSlugs: new Set(selected.map(doc => normalizeSlug(doc.slug))),
+    bySlug: new Map(allDocs.map(doc => [normalizeSlug(doc.slug), doc])),
+  }
+}
+function normalizeSlug(value: string) {
+  return decodeURIComponent(value).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").replace(/\.md$/i, "").toLocaleLowerCase()
+}
+function docAnchor(slug: string) { return "tdoc-doc-" + idFor(normalizeSlug(slug)) }
+function headingKey(value: string) {
+  return value.trim().toLocaleLowerCase().replace(/[*_~]/g, "").replace(/[^\p{L}\p{N}\s-]/gu, "").replace(/\s+/g, "-")
+}
+function headingAnchor(slug: string, heading: string) { return docAnchor(slug) + "-h-" + idFor(headingKey(heading)) }
+function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
+  const [rawPath, rawHeading] = target.split("#", 2)
+  const path = rawPath.trim() || doc.slug
+  const base = doc.slug.includes("/") ? doc.slug.slice(0, doc.slug.lastIndexOf("/") + 1) : ""
+  const candidates = [normalizeSlug(path), normalizeSlug(base + path), normalizeSlug(path.replace(/\.md$/i, ""))]
+  const resolved = candidates.map(candidate => links.bySlug.get(candidate)).find(Boolean)
+  const heading = rawHeading?.trim()
+  if (resolved) {
+    const anchor = heading ? headingAnchor(resolved.slug, heading) : docAnchor(resolved.slug)
+    if (links.selectedSlugs.has(normalizeSlug(resolved.slug))) return "#" + anchor
+    return new URL(resolved.url, location.origin).href + (heading ? "#" + encodeURIComponent(heading) : "")
+  }
+  const sitePath = path.replace(/\.md$/i, "")
+  return new URL(sitePath + (heading ? "#" + encodeURIComponent(heading) : ""), new URL(doc.url, location.origin)).href
+}
+async function markdownHtml(doc: Doc, links: LinkContext) {
   let source = doc.markdown.replace(/!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
     (_all, target: string, alt?: string) => "![" + (alt ?? target.trim()) + "](" + resolveAssetUrl(target.trim(), doc) + ")")
+  source = source.replace(/(?<!!)\\[\\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_all, target: string, alias?: string) => {
+    const href = resolveWikiTarget(target, doc, links)
+    const label = alias?.trim() || target.split("#").pop()?.trim() || target.split("/").pop() || target
+    return "[" + label + "](" + href + ")"
+  })
+  source = source.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_all, label: string, rawHref: string) => {
+    const href = rawHref.trim()
+    if (/^(https?:|mailto:|tel:|#)/i.test(href) || /\.(?:png|jpe?g|gif|svg|webp|pdf|zip)(?:[?#]|$)/i.test(href)) return _all
+    if (/\.md(?:#|$)/i.test(href) || (!/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith("/"))) {
+      const [path, fragment] = href.split("#", 2)
+      const resolved = resolveWikiTarget(path, doc, links)
+      return "[" + label + "](" + resolved + (fragment ? "#" + encodeURIComponent(fragment) : "") + ")"
+    }
+    return _all
+  })
   const math: Array<{ latex: string; display: boolean }> = []
   source = source.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(?<!\$)\$([^\n$]+?)\$(?!\$)/g,
     (_all, blockDollar: string, blockBracket: string, inlineParen: string, inlineDollar: string) => {
@@ -451,23 +495,17 @@ async function markdownHtml(doc: Doc) {
       return display ? "\n\n" + token + "\n\n" : token
     })
   let html = await marked.parse(source, { gfm: true, breaks: false })
+  const parsed = new DOMParser().parseFromString(html, "text/html")
+  parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6").forEach(heading => {
+    heading.id = headingAnchor(doc.slug, heading.textContent ?? "")
+  })
+  parsed.body.querySelector("h1")?.setAttribute("data-tdoc-doc-anchor", docAnchor(doc.slug))
+  html = parsed.body.innerHTML
   math.forEach((item, index) => {
     const rendered = katex.renderToString(item.latex, { displayMode: item.display, throwOnError: false, strict: "ignore" })
     html = html.replaceAll("TDOCMATHPLACEHOLDER" + index + "END", rendered)
   })
   return html
-}
-
-function resolveAssetUrl(source: string, doc: Doc) {
-  const cleaned = source.trim().replace(/^<|>$/g, "").replace(/\\/g, "/")
-  if (/^(https?:|data:|blob:)/i.test(cleaned)) return cleaned
-  const pageUrl = new URL(doc.url, location.origin)
-  const segments = pageUrl.pathname.split("/").filter(Boolean)
-  const prefix = segments.length > 1 ? "/" + segments[0] : ""
-  const target = cleaned.replace(/^\/+/, "")
-  if (cleaned.startsWith(prefix + "/")) return new URL(cleaned, location.origin).href
-  if (/^(media|files|static)\//i.test(target)) return new URL(prefix + "/" + target, location.origin).href
-  return new URL(target, pageUrl).href
 }
 
 async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme) {
