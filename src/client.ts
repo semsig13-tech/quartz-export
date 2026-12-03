@@ -473,10 +473,10 @@ function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   if (resolved) {
     const anchor = heading ? headingAnchor(resolved.slug, heading) : docAnchor(resolved.slug)
     if (links.selectedSlugs.has(normalizeSlug(resolved.slug))) return "#" + anchor
-    return new URL(resolved.url, location.origin).href + (heading ? "#" + encodeURIComponent(heading) : "")
+    return new URL(resolved.url, location.origin).href + (heading ? "#" + headingKey(heading) : "")
   }
   const sitePath = path.replace(/\.md$/i, "")
-  return new URL(sitePath + (heading ? "#" + encodeURIComponent(heading) : ""), new URL(doc.url, location.origin)).href
+  return new URL(sitePath + (heading ? "#" + headingKey(heading) : ""), new URL(doc.url, location.origin)).href
 }
 async function markdownHtml(doc: Doc, links: LinkContext) {
   let source = doc.markdown.replace(/!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
