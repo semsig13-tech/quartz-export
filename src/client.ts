@@ -154,6 +154,14 @@ function injectStyles() {
     .tdoc-export-tree-row{display:flex;align-items:center;gap:.45rem;min-height:30px;padding:2px 5px;
       border-radius:5px;color:var(--dark)}
     .tdoc-export-tree-row:hover{background:var(--highlight)}
+    /* Explorer labels mirror quartz-community/explorer: folder rows use the
+       header font and secondary color; document rows use the body font. */
+    .tdoc-export-folder .tdoc-export-tree-row{color:var(--secondary);font-family:var(--headerFont);font-size:.95rem;font-weight:600}
+    .tdoc-export-folder-label{font:inherit;color:inherit;line-height:1.5rem}
+    .tdoc-export-folder .tdoc-export-tree-row:hover{color:var(--tertiary)}
+    .tdoc-export-file-label{font-family:var(--bodyFont);font-weight:400;color:var(--dark);opacity:.75;line-height:1.5rem}
+    .tdoc-export-file-label:hover{opacity:1;color:var(--tertiary)}
+    .tdoc-export-folder-icon{margin-right:5px;color:var(--secondary);font-size:.95rem}
     .tdoc-export-tree-row input[type=checkbox]{flex:0 0 16px}
     .tdoc-export-tree-row label{display:flex;align-items:center;gap:.45rem;min-width:0;cursor:pointer}
     .tdoc-export-disclosure{width:18px;height:22px;flex:0 0 18px;border:0;background:transparent;
