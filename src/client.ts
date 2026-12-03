@@ -573,7 +573,6 @@ function resolveAssetCandidates(source: string, doc: Doc): string[] {
     // Preserve all path segments from the Markdown/Obsidian target.
     const attachmentPath = normalized.includes("/") ? normalized : normalized
     candidates.push(siteAssetPath("media/" + attachmentPath, doc))
-    if (!normalized.startsWith("../")) candidates.push(siteAssetPath("media/" + normalized.replace(/^(?:\\.\\.\\/)+/, ""), doc))
   }
   return [...new Set(candidates)]
 }
