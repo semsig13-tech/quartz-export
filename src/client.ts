@@ -2,7 +2,7 @@ import { marked } from "marked"
 import {
   Document, Packer, Paragraph, TextRun, HeadingLevel,
   ImageRun, Table, TableRow, TableCell, WidthType, BorderStyle,
-  ExternalHyperlink, InternalHyperlink,
+  ExternalHyperlink, InternalHyperlink, Bookmark,
 } from "docx"
 import html2pdf from "html2pdf.js"
 import katex from "katex"
@@ -549,7 +549,7 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
     blocks.push(new Paragraph({
       text: doc.title,
       heading: HeadingLevel.HEADING_1,
-      bookmark: { id: idFor(docAnchor(doc.slug)), name: docAnchor(doc.slug) },
+      children: [new Bookmark({ id: docAnchor(doc.slug), children: [new TextRun(doc.title)] })],
       spacing: { before: 360, after: 200 },
     }))
     const html = await markdownHtml(doc, links)
@@ -584,7 +584,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
     if (/^h[1-6]$/.test(tag)) {
       const level = Number(tag[1])
       result.push(new Paragraph({
-        text: node.textContent ?? "",
+        children: [new Bookmark({ id: node.id || idFor(doc.slug + node.textContent), children: [new TextRun(node.textContent ?? "")] })],
         heading: headingLevel(level),
         spacing: { before: ptToTwip(parseFloat(theme.headings.get(level)?.before ?? "10")), after: ptToTwip(parseFloat(theme.headings.get(level)?.after ?? "6")) },
       }))
