@@ -2,6 +2,7 @@ import { marked } from "marked"
 import {
   Document, Packer, Paragraph, TextRun, HeadingLevel,
   ImageRun, Table, TableRow, TableCell, WidthType, BorderStyle,
+  ExternalHyperlink, InternalHyperlink,
 } from "docx"
 import html2pdf from "html2pdf.js"
 import katex from "katex"
@@ -26,6 +27,7 @@ declare global {
 }
 
 type Doc = { slug: string; title: string; folder: string; markdown: string; url: string }
+type LinkContext = { selectedSlugs: Set<string>; bySlug: Map<string, Doc> }
 type Manifest = { version: 1; generatedAt: string; siteBaseUrl: string; documents: Doc[] }
 type ExportOptions = { images: boolean; toc: boolean }
 type Theme = {
@@ -298,8 +300,9 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
       }
       const format = dialog.querySelector<HTMLSelectElement>("#tdoc-export-format")!.value
       const theme = await loadTheme(cfg.themeXml)
-      if (format === "docx") await exportDocx(selected, options, theme)
-      else await exportPdf(selected, options, theme)
+      const linkContext = createLinkContext(selected, manifest.documents)
+      if (format === "docx") await exportDocx(selected, options, theme, linkContext)
+      else await exportPdf(selected, options, theme, linkContext)
       setStatus("Файл сформирован.")
     } catch (error) {
       console.error(error)
@@ -314,42 +317,58 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
 }
 
 function renderTree(root: HTMLElement, docs: Doc[]) {
-  const folders = new Map<string, Doc[]>()
+  type TreeNode = { name: string; path: string; folders: Map<string, TreeNode>; docs: Doc[] }
+  const rootNode: TreeNode = { name: "", path: "", folders: new Map(), docs: [] }
   for (const doc of docs) {
-    const key = doc.folder || "Документы"
-    if (!folders.has(key)) folders.set(key, [])
-    folders.get(key)!.push(doc)
+    const parts = doc.slug.split("/").filter(Boolean)
+    let node = rootNode
+    for (const part of parts.slice(0, -1)) {
+      const nextPath = node.path ? node.path + "/" + part : part
+      if (!node.folders.has(part)) node.folders.set(part, { name: part, path: nextPath, folders: new Map(), docs: [] })
+      node = node.folders.get(part)!
+    }
+    node.docs.push(doc)
   }
-  root.innerHTML = [...folders.entries()].sort(([a], [b]) => a.localeCompare(b, "ru"))
-    .map(([folder, entries]) => {
-      const folderId = idFor("folder:" + folder)
-      return `<div class="tdoc-export-folder">
-        <div class="tdoc-export-node"><input type="checkbox" data-folder="${escapeAttr(folder)}" id="${folderId}">
-        <label for="${folderId}"><strong>📁 ${escapeHtml(folder)}</strong></label></div>
-        <div style="padding-left:1.5rem">${entries.map((doc) => {
-          const id = idFor(doc.slug)
-          return `<div class="tdoc-export-node"><input type="checkbox" data-slug="${escapeAttr(doc.slug)}" id="${id}">
-            <label for="${id}">${escapeHtml(doc.title)}</label></div>`
-        }).join("")}</div></div>`
-    }).join("")
-
-  root.querySelectorAll<HTMLInputElement>("input[data-folder]").forEach((folderBox) => {
-    folderBox.addEventListener("change", () => {
-      const parent = folderBox.closest(".tdoc-export-folder")!
-      parent.querySelectorAll<HTMLInputElement>("input[data-slug]").forEach((box) => { box.checked = folderBox.checked })
-      folderBox.indeterminate = false
-    })
-  })
-  root.querySelectorAll<HTMLInputElement>("input[data-slug]").forEach((docBox) => {
-    docBox.addEventListener("change", () => updateFolderState(docBox.closest(".tdoc-export-folder")!))
-  })
+  const renderNode = (node: TreeNode): string => {
+    const folders = [...node.folders.values()].sort((a,b)=>a.name.localeCompare(b.name,"ru"))
+    const files = [...node.docs].sort((a,b)=>a.title.localeCompare(b.title,"ru"))
+    return [...folders.map(folder => {
+      const id=idFor("folder:"+folder.path)
+      return `<div class="tdoc-export-folder" data-folder-node="${escapeAttr(folder.path)}">
+        <div class="tdoc-export-tree-row"><button class="tdoc-export-disclosure" type="button" aria-label="Свернуть папку" aria-expanded="true">⌄</button>
+          <input type="checkbox" data-folder="${escapeAttr(folder.path)}" id="${id}"><label for="${id}" class="tdoc-export-folder-label"><span class="tdoc-export-folder-icon">▾</span>${escapeHtml(folder.name)}</label></div>
+        <div class="tdoc-export-children">${renderNode(folder)}</div></div>`
+    }), ...files.map(doc=>{
+      const id=idFor(doc.slug)
+      return `<div class="tdoc-export-tree-row tdoc-export-file-row"><span class="tdoc-export-file-spacer"></span>
+        <input type="checkbox" data-slug="${escapeAttr(doc.slug)}" id="${id}"><label for="${id}" class="tdoc-export-file-label"><span class="tdoc-export-file-icon">▤</span>${escapeHtml(doc.title)}</label></div>`
+    })].join("")
+  }
+  root.innerHTML=renderNode(rootNode)
+  root.querySelectorAll<HTMLButtonElement>(".tdoc-export-disclosure").forEach(button=>button.addEventListener("click",()=>{
+    const folder=button.closest<HTMLElement>(".tdoc-export-folder")!
+    const children=folder.querySelector<HTMLElement>(":scope > .tdoc-export-children")!
+    const expanded=button.getAttribute("aria-expanded")==="true"
+    button.setAttribute("aria-expanded",String(!expanded));button.textContent=expanded?"›":"⌄"
+    children.hidden=expanded
+  }))
+  root.querySelectorAll<HTMLInputElement>("input[data-folder]").forEach(box=>box.addEventListener("change",()=>{
+    const folder=box.closest<HTMLElement>(".tdoc-export-folder")!
+    folder.querySelectorAll<HTMLInputElement>("input[data-slug],input[data-folder]").forEach(child=>{child.checked=box.checked;child.indeterminate=false})
+    updateFolderStates(root)
+  }))
+  root.querySelectorAll<HTMLInputElement>("input[data-slug]").forEach(box=>box.addEventListener("change",()=>updateFolderStates(root)))
 }
-
-function updateFolderState(folder: Element) {
-  const docs = [...folder.querySelectorAll<HTMLInputElement>("input[data-slug]")]
-  const parent = folder.querySelector<HTMLInputElement>("input[data-folder]")!
-  parent.checked = docs.length > 0 && docs.every((box) => box.checked)
-  parent.indeterminate = docs.some((box) => box.checked) && !parent.checked
+function updateFolderStates(root: Element) {
+  const folders=[...root.querySelectorAll<HTMLElement>(".tdoc-export-folder")].reverse()
+  for(const folder of folders){
+    const children=folder.querySelector<HTMLElement>(":scope > .tdoc-export-children")
+    const boxes=children?[...children.querySelectorAll<HTMLInputElement>(":scope > .tdoc-export-tree-row input[data-slug],:scope > .tdoc-export-folder > .tdoc-export-tree-row input[data-folder]")]:[]
+    const parent=folder.querySelector<HTMLInputElement>(":scope > .tdoc-export-tree-row input[data-folder]")
+    if(!parent) continue
+    parent.checked=boxes.length>0&&boxes.every(box=>box.checked)
+    parent.indeterminate=boxes.some(box=>box.checked||box.indeterminate)&&!parent.checked
+  }
 }
 
 function selectExplorerEntries(tree: HTMLElement, docs: Doc[], selector: string) {
