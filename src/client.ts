@@ -722,7 +722,7 @@ async function exportPdf(docs: Doc[], options: ExportOptions, theme: Theme, link
       } catch {}
     })
     return `<section class="tdoc-export-page ${index ? "tdoc-export-break" : ""}">
-      <h1>${escapeHtml(doc.title)}</h1>${parsed.body.innerHTML}</section>`
+      <h1 id="${docAnchor(doc.slug)}">${escapeHtml(doc.title)}</h1>${parsed.body.innerHTML}</section>`
   }))
   wrapper.innerHTML = contents + pages.join("")
   if (!options.images) wrapper.querySelectorAll("img").forEach((image) => image.remove())
@@ -756,10 +756,23 @@ async function exportPdf(docs: Doc[], options: ExportOptions, theme: Theme, link
     const pageWidth = 210 - left - right
     const pageHeight = 297 - top - bottom
     let hasPage = false
+    let pageCount = 0
+    const anchorPositions = new Map<string, { page: number; top: number }>()
     for (const target of [...wrapper.children] as HTMLElement[]) {
       const canvas = await html2canvas(target, { scale: 1.5, useCORS: true, allowTaint: false, backgroundColor: "#ffffff", logging: false, windowWidth: Math.max(900, wrapper.scrollWidth), scrollX: 0, scrollY: 0 })
       if (!canvas.width || !canvas.height) continue
       const sliceHeight = Math.max(1, Math.floor(canvas.width * pageHeight / pageWidth))
+      const targetRect = target.getBoundingClientRect()
+      const scaleY = canvas.height / Math.max(1, targetRect.height)
+      const basePage = pageCount
+      target.querySelectorAll<HTMLElement>("[id]").forEach(element => {
+        const y = Math.max(0, (element.getBoundingClientRect().top - targetRect.top) * scaleY)
+        anchorPositions.set(element.id, { page: basePage + Math.floor(y / sliceHeight), top: top + (y % sliceHeight) * pageWidth / canvas.width })
+      })
+      const linksInTarget = [...target.querySelectorAll<HTMLAnchorElement>("a[href]")].map(anchor => ({
+        href: anchor.getAttribute("href") ?? "",
+        rect: anchor.getBoundingClientRect(),
+      }))
       for (let offset = 0; offset < canvas.height; offset += sliceHeight) {
         if (hasPage) pdf.addPage()
         const height = Math.min(sliceHeight, canvas.height - offset)
@@ -768,7 +781,27 @@ async function exportPdf(docs: Doc[], options: ExportOptions, theme: Theme, link
         slice.height = height
         slice.getContext("2d")!.drawImage(canvas, 0, offset, canvas.width, height, 0, 0, canvas.width, height)
         pdf.addImage(slice.toDataURL("image/jpeg", 0.94), "JPEG", left, top, pageWidth, height * pageWidth / canvas.width, undefined, "FAST")
+        const sliceEnd = offset + height
+        for (const item of linksInTarget) {
+          const x = (item.rect.left - targetRect.left) * canvas.width / Math.max(1, targetRect.width)
+          const y1 = (item.rect.top - targetRect.top) * scaleY
+          const y2 = (item.rect.bottom - targetRect.top) * scaleY
+          const clippedTop = Math.max(y1, offset)
+          const clippedBottom = Math.min(y2, sliceEnd)
+          if (clippedBottom <= clippedTop || !item.href) continue
+          const rectX = left + x * pageWidth / canvas.width
+          const rectY = top + (clippedTop - offset) * pageWidth / canvas.width
+          const rectW = Math.max(1, item.rect.width * canvas.width / Math.max(1, targetRect.width) * pageWidth / canvas.width)
+          const rectH = Math.max(1, (clippedBottom - clippedTop) * pageWidth / canvas.width)
+          if (item.href.startsWith("#")) {
+            const destination = anchorPositions.get(item.href.slice(1))
+            if (destination) pdf.link(rectX, rectY, rectW, rectH, { pageNumber: destination.page + 1, top: destination.top })
+          } else {
+            pdf.link(rectX, rectY, rectW, rectH, { url: item.href })
+          }
+        }
         hasPage = true
+        pageCount++
       }
     }
     if (!hasPage) throw new Error("Не удалось отрисовать содержимое PDF.")
