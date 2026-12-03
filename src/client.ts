@@ -533,6 +533,20 @@ function resolveAssetUrl(source: string, doc: Doc) {
   return new URL(target, pageUrl).href
 }
 
+function resolveAssetCandidates(source: string, doc: Doc): string[] {
+  const primary = resolveAssetUrl(source, doc)
+  const candidates = [primary]
+  try {
+    const parsed = new URL(source, new URL(doc.url, location.origin))
+    const prefix = new URL(doc.url, location.origin).pathname.split("/").filter(Boolean)[0]
+    const basename = decodeURIComponent(parsed.pathname.split("/").pop() ?? "")
+    if (basename && /\.(png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(basename)) {
+      candidates.push(new URL(`/${prefix ? prefix + "/" : ""}media/${encodeURIComponent(basename)}`, location.origin).href)
+    }
+  } catch {}
+  return [...new Set(candidates)]
+}
+
 async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext) {
   const blocks: any[] = []
   if (options.toc) {
@@ -604,13 +618,19 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
         result.push(new Paragraph({ children: runs, bullet: tag === "ul" ? { level: 0 } : undefined, spacing: { after: 60 } }))
       }
     } else if (tag === "table") {
-      const rows = [...node.querySelectorAll("tr")].map((tr) => new TableRow({
-        children: [...tr.querySelectorAll("th,td")].map((cell) => new TableCell({
-          children: [new Paragraph(cell.textContent ?? "")],
-          shading: cell.tagName.toLowerCase() === "th" ? { fill: theme.tableHeader.replace("#", "") } : undefined,
-          width: { size: 100 / Math.max(1, tr.children.length), type: WidthType.PERCENTAGE },
-        })),
-      }))
+      const rows: TableRow[] = []
+      for (const tr of [...node.querySelectorAll("tr")]) {
+        const cells: TableCell[] = []
+        for (const cell of [...tr.querySelectorAll("th,td")]) {
+          const runs = await inlineRuns(cell, doc, includeImages)
+          cells.push(new TableCell({
+            children: [new Paragraph({ children: runs.length ? runs : [new TextRun(cell.textContent ?? "")] })],
+            shading: cell.tagName.toLowerCase() === "th" ? { fill: theme.tableHeader.replace("#", "") } : undefined,
+            width: { size: 100 / Math.max(1, tr.children.length), type: WidthType.PERCENTAGE },
+          }))
+        }
+        rows.push(new TableRow({ children: cells }))
+      }
       if (rows.length) result.push(new Table({
         rows,
         width: { size: 100, type: WidthType.PERCENTAGE },
@@ -656,8 +676,19 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean): Prom
     if (tag === "img" && includeImages) {
       const src = current.getAttribute("src") ?? ""
       try {
-        const response = await fetch(resolveAssetUrl(src, doc), { mode: "cors", credentials: "same-origin" })
-        if (!response.ok) throw new Error(String(response.status))
+        const candidates = resolveAssetCandidates(src, doc)
+        let response: Response | undefined
+        let lastStatus = "network error"
+        for (const candidate of candidates) {
+          try {
+            const attempt = await fetch(candidate, { mode: "cors", credentials: "same-origin" })
+            if (attempt.ok) { response = attempt; break }
+            lastStatus = String(attempt.status)
+          } catch (error) {
+            lastStatus = error instanceof Error ? error.message : String(error)
+          }
+        }
+        if (!response) throw new Error(`${candidates.join(" | ")} (${lastStatus})`)
         const blob = await response.blob()
         const objectUrl = URL.createObjectURL(blob)
         try {
@@ -677,8 +708,9 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean): Prom
           const scale = Math.min(1, 520 / canvas.width, 680 / canvas.height)
           runs.push(new ImageRun({ type: "png", data: bytes, transformation: { width: Math.max(1, canvas.width * scale), height: Math.max(1, canvas.height * scale) } }))
         } finally { URL.revokeObjectURL(objectUrl) }
-      } catch {
-        runs.push(new TextRun({ text: "[Изображение недоступно: " + (current.getAttribute("alt") ?? src) + "]" }))
+      } catch (error) {
+        console.warn("TDOC Export: не удалось встроить изображение", src, error)
+        runs.push(new TextRun({ text: "[Изображение не загружено: " + (current.getAttribute("alt") ?? src) + "]" }))
       }
       return
     }
