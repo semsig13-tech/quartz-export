@@ -151,10 +151,21 @@ function injectStyles() {
       border-radius:8px;padding:.5rem .8rem;cursor:pointer}
     .tdoc-export-primary{background:var(--secondary);color:white;border-color:var(--secondary)}
     .tdoc-export-action:disabled{opacity:.55;cursor:wait}
-    .tdoc-export-tree{border:1px solid var(--lightgray);border-radius:8px;padding:.6rem;
+    .tdoc-export-tree{border:1px solid var(--lightgray);border-radius:8px;padding:.55rem;
       max-height:43vh;overflow:auto}
-    .tdoc-export-node{display:flex;align-items:center;gap:.5rem;padding:.22rem .1rem}
-    .tdoc-export-node label{cursor:pointer}
+    .tdoc-export-tree-row{display:flex;align-items:center;gap:.45rem;min-height:30px;padding:2px 5px;
+      border-radius:5px;color:var(--dark)}
+    .tdoc-export-tree-row:hover{background:var(--highlight)}
+    .tdoc-export-tree-row input[type=checkbox]{flex:0 0 16px}
+    .tdoc-export-tree-row label{display:flex;align-items:center;gap:.45rem;min-width:0;cursor:pointer}
+    .tdoc-export-disclosure{width:18px;height:22px;flex:0 0 18px;border:0;background:transparent;
+      color:var(--secondary);padding:0;font-size:1.05rem;cursor:pointer}
+    .tdoc-export-disclosure[aria-expanded=false]{font-size:1.25rem}
+    .tdoc-export-folder-icon{color:var(--secondary);font-size:.95rem}
+    .tdoc-export-file-icon{color:var(--gray);font-size:.9rem}
+    .tdoc-export-children{padding-left:1.35rem;border-left:1px solid var(--lightgray);margin-left:13px}
+    .tdoc-export-file-spacer{width:18px;flex:0 0 18px}
+    .tdoc-export-tree input[type=checkbox]{accent-color:#33856E}
     .tdoc-export-muted{opacity:.72;font-size:.86rem}
     .tdoc-export-footer{display:flex;justify-content:space-between;gap:.8rem;align-items:center;
       flex-wrap:wrap;margin-top:1rem}
