@@ -488,7 +488,8 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
   })
   source = source.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_all, label: string, rawHref: string) => {
     const href = rawHref.trim()
-    if (/^(https?:|mailto:|tel:|#)/i.test(href) || /\.(?:png|jpe?g|gif|svg|webp|pdf|zip)(?:[?#]|$)/i.test(href)) return _all
+    if (/^#/.test(href)) return "[" + label + "](#" + headingAnchor(doc.slug, decodeURIComponent(href.slice(1))) + ")"
+    if (/^(https?:|mailto:|tel:)/i.test(href) || /\.(?:png|jpe?g|gif|svg|webp|pdf|zip)(?:[?#]|$)/i.test(href)) return _all
     if (/\.md(?:#|$)/i.test(href) || (!/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith("/"))) {
       const [path, fragment] = href.split("#", 2)
       const resolved = resolveWikiTarget(path, doc, links)
@@ -525,7 +526,7 @@ function resolveAssetUrl(source: string, doc: Doc) {
   const pageUrl = new URL(doc.url, location.origin)
   const segments = pageUrl.pathname.split("/").filter(Boolean)
   const prefix = segments.length > 1 ? "/" + segments[0] : ""
-  let target = cleaned.replace(/^\/+/, "").replace(/^content\//i, "")
+  let target = cleaned.replace(/^\/+/, "").replace(/^content\//i, "").replace(/^(?:\.\.\/|\.\/)*media\//i, "media/")
   if (cleaned.startsWith(prefix + "/")) return new URL(cleaned, location.origin).href
   if (/^(media|files|static)\//i.test(target)) return new URL(prefix + "/" + target, location.origin).href
   if (!target.includes("/") && /\.(png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(target)) target = "media/" + target
