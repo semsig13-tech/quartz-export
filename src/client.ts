@@ -310,11 +310,19 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
         toc: dialog.querySelector<HTMLInputElement>("#tdoc-export-toc")!.checked,
       }
       const format = dialog.querySelector<HTMLSelectElement>("#tdoc-export-format")!.value
+      // Open synchronously in the click gesture so the browser does not block
+      // the print window after asynchronous document preparation.
+      const printWindow = format === "pdf" ? window.open("", "_blank") : null
+      if (format === "pdf" && !printWindow) throw new Error("Браузер заблокировал окно печати. Разрешите всплывающие окна для TDOC.")
       const theme = await loadTheme(cfg.themeXml)
       const linkContext = createLinkContext(selected, manifest.documents)
-      if (format === "docx") await exportDocx(selected, options, theme, linkContext)
-      else await exportPdf(selected, options, theme, linkContext)
-      setStatus("Файл сформирован.")
+      if (format === "docx") {
+        await exportDocx(selected, options, theme, linkContext)
+        setStatus("DOCX сформирован.")
+      } else {
+        await exportPdf(selected, options, theme, linkContext, printWindow!)
+        setStatus("Документ подготовлен. В окне печати выберите «Сохранить как PDF».")
+      }
     } catch (error) {
       console.error(error)
       setStatus(`Ошибка экспорта: ${error instanceof Error ? error.message : String(error)}`)
@@ -738,120 +746,63 @@ async function imageDimensions(bytes: Uint8Array, mime: string): Promise<{ width
   }
 }
 
-async function exportPdf(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext) {
-  const wrapper = document.createElement("article")
-  wrapper.className = "tdoc-export-print"
-  wrapper.style.cssText = "position:fixed;left:0;top:0;z-index:-1;width:182mm;background:#fff;color:#222;padding:0;box-sizing:border-box"
+async function exportPdf(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext, printWindow: Window) {
   const contents = options.toc
     ? `<nav class="tdoc-export-toc"><h1>Содержание</h1><ol>${docs.map((doc) =>
-        `<li><strong>${escapeHtml(doc.title)}</strong><ol>${[...doc.markdown.matchAll(/^#{1,3}\s+(.+)$/gm)]
-          .map((match) => `<li>${escapeHtml(match[1].replace(/[#*_`]/g, ""))}</li>`).join("")}</ol></li>`).join("")}</ol></nav>`
+        `<li><a href="#${docAnchor(doc.slug)}"><strong>${escapeHtml(doc.title)}</strong></a><ol>${[...doc.markdown.matchAll(/^#{1,3}\\s+(.+)$/gm)]
+          .map((match) => { const headingText = match[1].replace(/[#*_\`]/g, "").trim(); return `<li><a href="#${headingAnchor(doc.slug, headingText)}">${escapeHtml(headingText)}</a></li>` }).join("")}</ol></li>`).join("")}</ol></nav>`
     : ""
   const pages = await Promise.all(docs.map(async (doc, index) => {
     const parsed = new DOMParser().parseFromString(await markdownHtml(doc, links), "text/html")
-    parsed.querySelectorAll<HTMLImageElement>("img[src]").forEach((image) => {
+    for (const image of [...parsed.querySelectorAll<HTMLImageElement>("img[src]")]) {
+      const source = image.getAttribute("src") ?? ""
       try {
-        image.setAttribute("src", resolveAssetUrl(image.getAttribute("src")!, doc))
-      } catch {}
-    })
+        let response: Response | undefined
+        for (const candidate of resolveAssetCandidates(source, doc)) {
+          try {
+            const attempt = await fetch(candidate, { mode: "cors", credentials: "same-origin" })
+            if (attempt.ok) { response = attempt; break }
+          } catch {}
+        }
+        if (!response) throw new Error("Файл не найден: " + source)
+        const blob = await response.blob()
+        image.src = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(String(reader.result))
+          reader.onerror = () => reject(reader.error)
+          reader.readAsDataURL(blob)
+        })
+      } catch (error) {
+        console.warn("TDOC Export: изображение не будет включено в PDF", source, error)
+        image.replaceWith(parsed.createTextNode("[Изображение не загружено: " + (image.alt || source) + "]"))
+      }
+    }
     return `<section class="tdoc-export-page ${index ? "tdoc-export-break" : ""}">
       <h1 id="${docAnchor(doc.slug)}">${escapeHtml(doc.title)}</h1>${parsed.body.innerHTML}</section>`
   }))
-  wrapper.innerHTML = contents + pages.join("")
-  if (!options.images) wrapper.querySelectorAll("img").forEach((image) => image.remove())
-  wrapper.querySelectorAll<HTMLImageElement>("img").forEach((image) => {
-    image.crossOrigin = "anonymous"
-  })
-  const style = document.createElement("style")
-  style.textContent = `
-    .tdoc-export-print{box-sizing:border-box;background:#fff;color:${theme.color};font-family:${theme.font},Arial,sans-serif;
-      font-size:${theme.fontSize};line-height:1.5;padding:0}
-    .tdoc-export-print h1{font-size:${theme.headings.get(1)?.size ?? "20pt"};color:${theme.headings.get(1)?.color ?? "#26384A"}}
-    .tdoc-export-print h2{font-size:${theme.headings.get(2)?.size ?? "16pt"};color:${theme.headings.get(2)?.color ?? "#365B78"}}
-    .tdoc-export-print h3{font-size:${theme.headings.get(3)?.size ?? "13pt"}}
-    .tdoc-export-print img{max-width:100%;height:auto;object-fit:contain}
-    .tdoc-export-print table{border-collapse:collapse;width:100%}
-    .tdoc-export-print td,.tdoc-export-print th{border:1px solid ${theme.tableBorder};padding:${theme.tablePadding}}
-    .tdoc-export-print th{background:${theme.tableHeader}}
-    .tdoc-export-print pre{white-space:pre-wrap;background:#f3f3f3;padding:8px}
-    .tdoc-export-print blockquote{border-left:3px solid #aaa;margin-left:0;padding-left:12px}
-    .tdoc-export-break{page-break-before:always;break-before:page}
-    .tdoc-export-toc{page-break-after:always;break-after:page}
-    .tdoc-export-toc li{margin:.2rem 0}
+  const css = `
+    @page{size:A4;margin:${theme.margins[0]}mm ${theme.margins[1]}mm ${theme.margins[2]}mm ${theme.margins[3]}mm}
+    *{box-sizing:border-box}
+    body{color:${theme.color};font-family:"${theme.font}",Arial,sans-serif;font-size:${theme.fontSize};line-height:1.5}
+    h1{font-size:${theme.headings.get(1)?.size ?? "20pt"};color:${theme.headings.get(1)?.color ?? "#26384A"}}
+    h2{font-size:${theme.headings.get(2)?.size ?? "16pt"};color:${theme.headings.get(2)?.color ?? "#365B78"}}
+    h3{font-size:${theme.headings.get(3)?.size ?? "13pt"}}
+    img{max-width:100%;height:auto;object-fit:contain}
+    table{border-collapse:collapse;width:100%}td,th{border:1px solid ${theme.tableBorder};padding:${theme.tablePadding}}th{background:${theme.tableHeader}}
+    pre{white-space:pre-wrap;background:#f3f3f3;padding:8px}blockquote{border-left:3px solid #aaa;margin-left:0;padding-left:12px}
+    .tdoc-export-break{break-before:page;page-break-before:always}.tdoc-export-toc{break-after:page;page-break-after:always}
+    a{color:inherit;text-decoration:underline}
+    tr,img,pre{break-inside:avoid}
   `
-  document.head.append(style)
-  document.body.append(wrapper)
-  try {
-    await Promise.all([...wrapper.querySelectorAll("img")].map((img) => img.decode().catch(() => undefined)))
-    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-    const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait", compress: true })
-    const [top, right, bottom, left] = theme.margins
-    const pageWidth = 210 - left - right
-    const pageHeight = 297 - top - bottom
-    let hasPage = false
-    let pageCount = 0
-    const anchorPositions = new Map<string, { page: number; top: number }>()
-    const renderedTargets: Array<{ target: HTMLElement; canvas: HTMLCanvasElement; sliceHeight: number; basePage: number }> = []
-    for (const target of [...wrapper.children] as HTMLElement[]) {
-      const canvas = await html2canvas(target, { scale: 1.5, useCORS: true, allowTaint: false, backgroundColor: "#ffffff", logging: false, windowWidth: Math.max(900, wrapper.scrollWidth), scrollX: 0, scrollY: 0 })
-      if (!canvas.width || !canvas.height) continue
-      const sliceHeight = Math.max(1, Math.floor(canvas.width * pageHeight / pageWidth))
-      renderedTargets.push({ target, canvas, sliceHeight, basePage: pageCount })
-      const targetRect = target.getBoundingClientRect()
-      const scaleY = canvas.height / Math.max(1, targetRect.height)
-      target.querySelectorAll<HTMLElement>("[id]").forEach(element => {
-        const y = Math.max(0, (element.getBoundingClientRect().top - targetRect.top) * scaleY)
-        anchorPositions.set(element.id, { page: pageCount + Math.floor(y / sliceHeight), top: top + (y % sliceHeight) * pageWidth / canvas.width })
-      })
-      pageCount += Math.ceil(canvas.height / sliceHeight)
-    }
-    pageCount = 0
-    for (const rendered of renderedTargets) {
-      const { target, canvas, sliceHeight } = rendered
-      const targetRect = target.getBoundingClientRect()
-      const scaleY = canvas.height / Math.max(1, targetRect.height)
-      const basePage = pageCount
-      const linksInTarget = [...target.querySelectorAll<HTMLAnchorElement>("a[href]")].map(anchor => ({
-        href: anchor.getAttribute("href") ?? "",
-        rect: anchor.getBoundingClientRect(),
-      }))
-      for (let offset = 0; offset < canvas.height; offset += sliceHeight) {
-        if (hasPage) pdf.addPage()
-        const height = Math.min(sliceHeight, canvas.height - offset)
-        const slice = document.createElement("canvas")
-        slice.width = canvas.width
-        slice.height = height
-        slice.getContext("2d")!.drawImage(canvas, 0, offset, canvas.width, height, 0, 0, canvas.width, height)
-        pdf.addImage(slice.toDataURL("image/jpeg", 0.94), "JPEG", left, top, pageWidth, height * pageWidth / canvas.width, undefined, "FAST")
-        const sliceEnd = offset + height
-        for (const item of linksInTarget) {
-          const x = (item.rect.left - targetRect.left) * canvas.width / Math.max(1, targetRect.width)
-          const y1 = (item.rect.top - targetRect.top) * scaleY
-          const y2 = (item.rect.bottom - targetRect.top) * scaleY
-          const clippedTop = Math.max(y1, offset)
-          const clippedBottom = Math.min(y2, sliceEnd)
-          if (clippedBottom <= clippedTop || !item.href) continue
-          const rectX = left + x * pageWidth / canvas.width
-          const rectY = top + (clippedTop - offset) * pageWidth / canvas.width
-          const rectW = Math.max(1, item.rect.width * canvas.width / Math.max(1, targetRect.width) * pageWidth / canvas.width)
-          const rectH = Math.max(1, (clippedBottom - clippedTop) * pageWidth / canvas.width)
-          if (item.href.startsWith("#")) {
-            const destination = anchorPositions.get(item.href.slice(1))
-            if (destination) pdf.link(rectX, rectY, rectW, rectH, { pageNumber: destination.page + 1, top: destination.top })
-          } else {
-            pdf.link(rectX, rectY, rectW, rectH, { url: item.href })
-          }
-        }
-        hasPage = true
-        pageCount++
-      }
-    }
-    if (!hasPage) throw new Error("Не удалось отрисовать содержимое PDF.")
-    pdf.save(makeFilename(docs, "pdf"))
-  } finally {
-    wrapper.remove()
-    style.remove()
-  }
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(makeFilename(docs,"pdf"))}</title><style>${css}</style></head><body>${contents}${pages.join("")}<script>
+    window.addEventListener("load", async () => {
+      await Promise.all(Array.from(document.images).map(img => img.decode().catch(() => undefined)));
+      setTimeout(() => window.print(), 250);
+    });
+  <\/script></body></html>`
+  printWindow.document.open()
+  printWindow.document.write(html)
+  printWindow.document.close()
 }
 
 function headingLevel(level: number) {
