@@ -508,7 +508,20 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
   return html
 }
 
-async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme) {
+function resolveAssetUrl(source: string, doc: Doc) {
+  const cleaned = source.trim().replace(/^<|>$/g, "").replace(/\\/g, "/")
+  if (/^(https?:|data:|blob:)/i.test(cleaned)) return cleaned
+  const pageUrl = new URL(doc.url, location.origin)
+  const segments = pageUrl.pathname.split("/").filter(Boolean)
+  const prefix = segments.length > 1 ? "/" + segments[0] : ""
+  let target = cleaned.replace(/^\/+/, "").replace(/^content\//i, "")
+  if (cleaned.startsWith(prefix + "/")) return new URL(cleaned, location.origin).href
+  if (/^(media|files|static)\//i.test(target)) return new URL(prefix + "/" + target, location.origin).href
+  if (!target.includes("/") && /\.(png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(target)) target = "media/" + target
+  return new URL(target, pageUrl).href
+}
+
+async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext) {
   const blocks: any[] = []
   if (options.toc) {
     blocks.push(new Paragraph({ text: "Содержание", heading: HeadingLevel.HEADING_1 }))
@@ -525,9 +538,10 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme) {
     blocks.push(new Paragraph({
       text: doc.title,
       heading: HeadingLevel.HEADING_1,
+      bookmark: { id: idFor(docAnchor(doc.slug)), name: docAnchor(doc.slug) },
       spacing: { before: 360, after: 200 },
     }))
-    const html = await markdownHtml(doc)
+    const html = await markdownHtml(doc, links)
     blocks.push(...await htmlToDocxBlocks(html, doc, options.images, theme))
   }
   const docx = new Document({
@@ -620,6 +634,13 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean): Prom
       } catch { runs.push(new TextRun({ text: current.textContent ?? "" })) }
       return
     }
+    if (tag === "a") {
+      const href = current.getAttribute("href") ?? ""
+      const text = current.textContent ?? href
+      if (href.startsWith("#")) runs.push(new InternalHyperlink({ anchor: href.slice(1), children: [new TextRun({ text, color: "0563C1", underline: {} })] }))
+      else runs.push(new ExternalHyperlink({ link: href, children: [new TextRun({ text, color: "0563C1", underline: {} })] }))
+      return
+    }
     if (tag === "img" && includeImages) {
       const src = current.getAttribute("src") ?? ""
       try {
@@ -673,7 +694,7 @@ async function imageDimensions(bytes: Uint8Array, mime: string): Promise<{ width
   }
 }
 
-async function exportPdf(docs: Doc[], options: ExportOptions, theme: Theme) {
+async function exportPdf(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext) {
   const wrapper = document.createElement("article")
   wrapper.className = "tdoc-export-print"
   wrapper.style.cssText = "position:fixed;left:0;top:0;z-index:-1;width:182mm;background:#fff;color:#222;padding:0;box-sizing:border-box"
@@ -683,7 +704,7 @@ async function exportPdf(docs: Doc[], options: ExportOptions, theme: Theme) {
           .map((match) => `<li>${escapeHtml(match[1].replace(/[#*_`]/g, ""))}</li>`).join("")}</ol></li>`).join("")}</ol></nav>`
     : ""
   const pages = await Promise.all(docs.map(async (doc, index) => {
-    const parsed = new DOMParser().parseFromString(await markdownHtml(doc), "text/html")
+    const parsed = new DOMParser().parseFromString(await markdownHtml(doc, links), "text/html")
     parsed.querySelectorAll<HTMLImageElement>("img[src]").forEach((image) => {
       try {
         image.setAttribute("src", resolveAssetUrl(image.getAttribute("src")!, doc))
