@@ -508,6 +508,7 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
   })
   source = source.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_all, label: string, rawHref: string) => {
     const href = rawHref.trim()
+    if (/^#tdoc-/.test(href)) return _all
     if (/^#\^/.test(href)) return "[" + label + "](#" + blockAnchor(doc.slug, decodeURIComponent(href.slice(2))) + ")"
     if (/^#/.test(href)) return "[" + label + "](#" + headingAnchor(doc.slug, decodeURIComponent(href.slice(1))) + ")"
     if (/^(https?:|mailto:|tel:)/i.test(href) || /\.(?:png|jpe?g|gif|svg|webp|pdf|zip)(?:[?#]|$)/i.test(href)) return _all
@@ -535,7 +536,8 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
   parsed.body.querySelector("h1")?.setAttribute("data-tdoc-doc-anchor", docAnchor(doc.slug))
   parsed.querySelectorAll<HTMLElement>("span[data-tdoc-block]").forEach(marker => {
     const blockId = marker.dataset.tdocBlock ?? ""
-    const target = marker.previousElementSibling as HTMLElement | null
+    const parent = marker.parentElement
+    const target = (parent?.previousElementSibling as HTMLElement | null) ?? parent
     if (target && blockId) target.id = blockAnchor(doc.slug, blockId)
     marker.remove()
   })
