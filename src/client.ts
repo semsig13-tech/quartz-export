@@ -41,7 +41,7 @@ type Theme = {
 }
 
 const config = window.__TDOC_EXPORT_CONFIG__
-if (config) void boot(config).catch((error) => console.error("TDOC Export:", error))
+if (config) void boot(config).catch(err => console.warn("TDOC Export disabled; site remains available.", err))
 
 async function boot(cfg: NonNullable<typeof config>) {
   if (document.getElementById("tdoc-export-button")) return
@@ -98,29 +98,29 @@ async function boot(cfg: NonNullable<typeof config>) {
 }
 
 function mountButton(button: HTMLButtonElement, selector: string) {
-  const controls = selector.split(",").map((s) => s.trim()).filter(Boolean)
-    .map((s) => document.querySelector(s)).filter((node): node is Element => Boolean(node))
+  const selectors = selector.split(",").map(s => s.trim()).filter(Boolean)
+  const controls = selectors.map(s => document.querySelector(s)).filter((el): el is Element => !!el)
   if (!controls.length) return
 
-  // Only target the dedicated toolbar group. Do not change the sidebar's
-  // vertical flex sizing: a 100% flex-basis here would push the Explorer away.
-  const toolbar = controls[0].closest(".flex-component")
-  if (!toolbar || !controls.every((control) => toolbar.contains(control))) return
-  toolbar.id = "tdoc-export-toolbar"
+  // Find the lowest shared container for the existing toolbar controls.
+  // The export row is inserted after that container, never inside search/icons.
+  let toolbarContainer: Element | null = controls[0]
+  while (toolbarContainer && !controls.every(el => toolbarContainer!.contains(el))) {
+    toolbarContainer = toolbarContainer.parentElement
+  }
+  if (!toolbarContainer) return
 
-  let row = document.getElementById("tdoc-export-row") as HTMLDivElement | null
+  let row = document.getElementById("tdoc-export-row")
   if (!row) {
     row = document.createElement("div")
     row.id = "tdoc-export-row"
     row.className = "tdoc-export-row"
+    toolbarContainer.insertAdjacentElement("afterend", row)
+  } else if (!row.isConnected) {
+    toolbarContainer.insertAdjacentElement("afterend", row)
   }
-  if (row.parentElement !== toolbar) toolbar.append(row)
-  if (button.parentElement !== row) row.append(button)
-  button.classList.remove("tdoc-export-floating")
 
-  const search = document.querySelector(".search")
-  const measuredHeight = (search ?? controls[0]).getBoundingClientRect().height
-  row.style.setProperty("--tdoc-export-height", measuredHeight > 0 ? measuredHeight + "px" : "40px")
+  if (button.parentElement !== row) row.append(button)
 }
 function injectStyles() {
   if (document.getElementById("tdoc-export-styles")) return
