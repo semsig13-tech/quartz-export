@@ -1,67 +1,172 @@
 import fs from "node:fs/promises"
-import fsSync from "node:fs"
 import path from "node:path"
+import { fileURLToPath } from "node:url"
 import type { QuartzEmitterPlugin } from "@quartz-community/types"
 import type { TdocExportOptions, ExportManifest, ExportDocument } from "./types.js"
 
-export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (opts = {}) => {
-  const options = {
-    manifestPath: opts.manifestPath ?? "static/tdoc-export-index.json",
-    iconPath: opts.iconPath ?? "static/icon.svg",
-    toolbarSelector: opts.toolbarSelector ?? ".search, .darkmode, .readermode",
-    explorerSelector: opts.explorerSelector ?? ".explorer",
-    includeDrafts: opts.includeDrafts ?? false,
-    buttonLabel: opts.buttonLabel ?? "Экспорт",
-    customCss: opts.customCss ?? "",
-    themeXml: opts.themeXml ?? "",
+const DEFAULTS: Required<TdocExportOptions> = {
+  manifestPath: "static/tdoc-export-index.json",
+  iconPath: "static/tdoc-export.svg",
+  iconPathLight: "static/tdoc-export-light.svg",
+  iconPathDark: "static/tdoc-export-dark.svg",
+  toolbarSelector: ".search, .darkmode, .readermode",
+  explorerSelector: ".explorer",
+  includeDrafts: false,
+  buttonLabel: "Экспорт",
+  customCss: "static/export.css",
+  themeXml: "themes/export-theme.xml",
+}
+
+function safeAssetPath(value: string, fallback: string): string {
+  const normalized = value.replace(/\\/g, "/").replace(/^\/+/, "")
+  if (!normalized || normalized.split("/").some((part) => part === "." || part === "..")) return fallback
+  return normalized
+}
+
+function sitePath(baseUrl: string, relativePath: string): string {
+  const prefix = baseUrl.split("/").filter(Boolean).slice(1).join("/")
+  return "/" + [prefix, relativePath.replace(/^\/+/, "")].filter(Boolean).join("/")
+}
+
+function makeClientConfig(baseUrl: string, options: {
+  manifestPath: string
+  iconPath: string
+  iconPathLight: string
+  iconPathDark: string
+  toolbarSelector: string
+  explorerSelector: string
+  buttonLabel: string
+  customCss: string
+  themeXml: string
+  mathCss: string
+}) {
+  return {
+    manifestPath: sitePath(baseUrl, options.manifestPath),
+    iconPath: sitePath(baseUrl, options.iconPath),
+    iconPathLight: sitePath(baseUrl, options.iconPathLight),
+    iconPathDark: sitePath(baseUrl, options.iconPathDark),
+    toolbarSelector: options.toolbarSelector,
+    explorerSelector: options.explorerSelector,
+    buttonLabel: options.buttonLabel,
+    customCss: options.customCss ? sitePath(baseUrl, options.customCss) : "",
+    themeXml: options.themeXml ? sitePath(baseUrl, options.themeXml) : "",
+    mathCss: sitePath(baseUrl, "static/katex/katex.min.css"),
   }
+}
+
+async function collectFiles(directory: string, outputFiles: string[]): Promise<void> {
+  for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+    const target = path.join(directory, entry.name)
+    if (entry.isDirectory()) await collectFiles(target, outputFiles)
+    else outputFiles.push(target)
+  }
+}
+
+export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions = {}) => {
+  const options = { ...DEFAULTS, ...userOptions }
+  const manifestPath = safeAssetPath(options.manifestPath, DEFAULTS.manifestPath)
+  const iconPath = safeAssetPath(options.iconPath, DEFAULTS.iconPath)
+  const iconPathLight = safeAssetPath(options.iconPathLight, DEFAULTS.iconPathLight)
+  const iconPathDark = safeAssetPath(options.iconPathDark, DEFAULTS.iconPathDark)
+  const cssPath = options.customCss ? safeAssetPath(options.customCss, DEFAULTS.customCss) : ""
+  const themePath = options.themeXml ? safeAssetPath(options.themeXml, DEFAULTS.themeXml) : ""
 
   return {
     name: "TdocExport",
     async emit(ctx, content) {
-      const documents: ExportDocument[] = content.map(([, file]) => {
-        const data = file.data as Record<string, any>
-        const slug = String(data.slug ?? "")
+      const baseUrl = String(ctx.cfg.configuration.baseUrl ?? "")
+      // Quartz may append virtual pages (plain objects) to the processed
+      // Markdown tuples before calling emitters. Only real VFile tuples can be
+      // exported; virtual pages do not contain a source Markdown file.
+      const documents: ExportDocument[] = (content as unknown[]).flatMap((entry) => {
+        if (!Array.isArray(entry) || entry.length < 2) return []
+        const file = entry[1] as { data?: Record<string, any>; value?: unknown } | undefined
+        if (!file || typeof file !== "object") return []
+
+        const data = file.data ?? {}
+        const slug = String(data.slug ?? data.relativePath ?? "").replace(/^\/+|\/+$/g, "")
+        if (!slug || slug.startsWith("tags/")) return []
+
         const frontmatter = data.frontmatter ?? {}
+        const isIndex = path.posix.basename(slug).toLowerCase() === "index"
+        const isDraft = frontmatter.draft === true
+        if (!options.includeDrafts && isDraft && !isIndex) return []
+
         const title = String(frontmatter.title ?? data.title ?? path.posix.basename(slug))
         const folder = path.posix.dirname(slug) === "." ? "" : path.posix.dirname(slug)
-        const markdown = typeof file.value === "string" ? file.value : String(file.value ?? "")
-        return { slug, title, folder, markdown, url: `/${slug}` }
-      }).filter((doc) => {
-        const source = content.find(([, file]) => String((file.data as any).slug ?? "") === doc.slug)?.[1]
-        const fm = (source?.data as any)?.frontmatter ?? {}
-        return !!doc.slug && !doc.slug.startsWith("tags/") && (options.includeDrafts || fm.draft !== true)
+        const rawMarkdown = typeof file.value === "string" ? file.value : String(file.value ?? "")
+        const markdown = isDraft && isIndex && !options.includeDrafts ? "" : rawMarkdown.replace(/^\uFEFF?---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n/, "")
+        const noteOrder = typeof frontmatter.noteOrder === "number" ? frontmatter.noteOrder : undefined
+        const folderOrder = typeof frontmatter.folderOrder === "number" ? frontmatter.folderOrder : undefined
+        return [{ slug, title, folder, markdown, url: sitePath(baseUrl, slug), isIndex, isDraft, noteOrder, folderOrder }]
       }).sort((a, b) => a.slug.localeCompare(b.slug, "ru"))
 
       const manifest: ExportManifest = {
         version: 1,
         generatedAt: new Date().toISOString(),
-        siteBaseUrl: String(ctx.cfg.configuration.baseUrl ?? ""),
+        siteBaseUrl: baseUrl,
         documents,
       }
-
       const outputRoot = ctx.argv.output
-      const manifestFile = path.join(outputRoot, options.manifestPath)
-      await fs.mkdir(path.dirname(manifestFile), { recursive: true })
-      await fs.writeFile(manifestFile, JSON.stringify(manifest), "utf8")
+      const outputFiles: string[] = []
+      const pluginRoot = path.dirname(fileURLToPath(import.meta.url))
 
-      // Publish the bundled browser client and default icon beside the manifest.
-      const staticDir = path.join(outputRoot, "static")
-      await fs.mkdir(staticDir, { recursive: true })
-      const clientSource = new URL("./client.js", import.meta.url)
-      const clientTarget = path.join(staticDir, "tdoc-export.js")
-      await fs.copyFile(clientSource, clientTarget)
-
-      const iconTarget = path.join(outputRoot, options.iconPath)
-      await fs.mkdir(path.dirname(iconTarget), { recursive: true })
-      try {
-        await fs.access(iconTarget)
-      } catch {
-        const iconSource = new URL("../static/icon.svg", import.meta.url)
-        await fs.copyFile(iconSource, iconTarget)
+      const writeAsset = async (relativePath: string, data: string | Buffer) => {
+        const target = path.join(outputRoot, relativePath)
+        await fs.mkdir(path.dirname(target), { recursive: true })
+        await fs.writeFile(target, data)
+        outputFiles.push(target)
+      }
+      const copyAsset = async (source: string, relativePath: string) => {
+        const target = path.join(outputRoot, relativePath)
+        await fs.mkdir(path.dirname(target), { recursive: true })
+        await fs.copyFile(source, target)
+        outputFiles.push(target)
       }
 
-      return [manifestFile, clientTarget, iconTarget].map((p) => p as any)
+      await writeAsset(manifestPath, JSON.stringify(manifest))
+      await copyAsset(path.join(pluginRoot, "../static/icon.svg"), iconPath)
+      await copyAsset(path.join(pluginRoot, "../static/icon-light.svg"), iconPathLight)
+      await copyAsset(path.join(pluginRoot, "../static/icon-dark.svg"), iconPathDark)
+      if (cssPath) await copyAsset(path.join(pluginRoot, "../static/export.css"), cssPath)
+      if (themePath) await copyAsset(path.join(pluginRoot, "../themes/export-theme.xml"), themePath)
+      // Publish content/Media as a stable root-level asset directory. Markdown links
+      // are authored from many nested folders, so keeping their original relative
+      // paths is not reliable after Quartz rewrites page URLs.
+      const mediaSource = path.join(process.cwd(), "content", "Media")
+      try {
+        await fs.access(mediaSource)
+        const mediaTarget = path.join(outputRoot, "Media")
+        await fs.mkdir(mediaTarget, { recursive: true })
+        await fs.cp(mediaSource, mediaTarget, { recursive: true, force: true })
+        await collectFiles(mediaTarget, outputFiles)
+      } catch {
+        // Some TDOC installations keep media elsewhere; the client still tries
+        // the page-relative URL as a fallback.
+      }
+
+      await copyAsset(path.join(pluginRoot, "../node_modules/katex/dist/katex.min.css"), "static/katex/katex.min.css")
+      const fontOutput = path.join(outputRoot, "static/katex/fonts")
+      await fs.cp(path.join(pluginRoot, "../node_modules/katex/dist/fonts"), fontOutput, { recursive: true })
+      outputFiles.push(path.join(outputRoot, "static/katex/katex.min.css"))
+      const collectFontFiles = async (directory: string): Promise<void> => {
+        for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+          const target = path.join(directory, entry.name)
+          if (entry.isDirectory()) await collectFontFiles(target)
+          else outputFiles.push(target)
+        }
+      }
+      await collectFontFiles(fontOutput)
+
+      // Publish a self-contained browser script with the site-specific settings prepended.
+      const clientBundle = await fs.readFile(path.join(pluginRoot, "client.js"), "utf8")
+      const clientConfig = makeClientConfig(baseUrl, {
+        manifestPath, iconPath, iconPathLight, iconPathDark, toolbarSelector: options.toolbarSelector,
+        explorerSelector: options.explorerSelector, buttonLabel: options.buttonLabel,
+        customCss: cssPath, themeXml: themePath, mathCss: "static/katex/katex.min.css",
+      })
+      await writeAsset("static/tdoc-export.js", `window.__TDOC_EXPORT_CONFIG__=${JSON.stringify(clientConfig)};\n${clientBundle}`)
+      return outputFiles as any
     },
 
     getQuartzComponents() {
@@ -70,26 +175,14 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (opts = {}) =>
 
     externalResources(ctx) {
       const baseUrl = String(ctx.cfg.configuration.baseUrl ?? "")
-      const basePath = baseUrl.includes("/") ? `/${baseUrl.split("/").slice(1).join("/")}` : ""
-      const manifestUrl = `${basePath}/${options.manifestPath.replace(/^\\//, "")}`
-      const clientBundle = fsSync.readFileSync(new URL("./client.js", import.meta.url), "utf8")
-      const config = {
-        manifestPath: manifestUrl,
-        iconPath: `${basePath}/${options.iconPath.replace(/^\\//, "")}`,
-        toolbarSelector: options.toolbarSelector,
-        explorerSelector: options.explorerSelector,
-        buttonLabel: options.buttonLabel,
-        customCss: options.customCss ? `${basePath}/${options.customCss.replace(/^\\//, "")}` : "",
-        themeXml: options.themeXml ? `${basePath}/${options.themeXml.replace(/^\\//, "")}` : "",
-      }
       return {
         js: [{
           loadTime: "afterDOMReady",
-          contentType: "inline",
-          module: true,
-          script: `window.__TDOC_EXPORT_CONFIG__=${JSON.stringify(config)};\\n${clientBundle}`,
+          contentType: "external",
+          moduleType: "module",
+          src: sitePath(baseUrl, "static/tdoc-export.js"),
         }],
-      } as any
+      }
     },
   }
 }

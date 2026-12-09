@@ -1,55 +1,100 @@
 import { marked } from "marked"
 import {
-  Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType,
+  Document, Packer, Paragraph, TextRun, HeadingLevel,
   ImageRun, Table, TableRow, TableCell, WidthType, BorderStyle,
+  ExternalHyperlink, InternalHyperlink, Bookmark,
 } from "docx"
-import html2pdf from "html2pdf.js"
+import katex from "katex"
+import { Math as DocxMath, MathRun } from "docx/math"
+import html2canvas from "html2canvas"
 
 declare global {
   interface Window {
     __TDOC_EXPORT_CONFIG__?: {
       manifestPath: string
       iconPath: string
+      iconPathLight?: string
+      iconPathDark?: string
       toolbarSelector: string
       explorerSelector: string
       buttonLabel: string
       customCss?: string
       themeXml?: string
+      mathCss?: string
     }
   }
 }
 
-type Doc = { slug: string; title: string; folder: string; markdown: string; url: string }
+type Doc = { slug: string; title: string; folder: string; markdown: string; url: string; isIndex?: boolean; isDraft?: boolean; noteOrder?: number; folderOrder?: number }
+type LinkContext = { selectedSlugs: Set<string>; bySlug: Map<string, Doc> }
 type Manifest = { version: 1; generatedAt: string; siteBaseUrl: string; documents: Doc[] }
+type ExportOptions = { images: boolean; toc: boolean }
+type Theme = {
+  margins: [number, number, number, number]
+  font: string
+  fontSize: string
+  color: string
+  headings: Map<number, { size?: string; color?: string; before?: string; after?: string }>
+  tableBorder: string
+  tableHeader: string
+  tablePadding: string
+}
 
-const cfg = window.__TDOC_EXPORT_CONFIG__
-if (cfg) void boot(cfg).catch(err => console.warn("TDOC Export disabled; site remains available.", err))
+const config = window.__TDOC_EXPORT_CONFIG__
+if (config) void boot(config).catch(err => console.warn("TDOC Export disabled; site remains available.", err))
 
-async function boot(config: NonNullable<typeof cfg>) {
+async function boot(cfg: NonNullable<typeof config>) {
   if (document.getElementById("tdoc-export-button")) return
-  const manifestUrl = new URL(config.manifestPath, location.origin)
-  const response = await fetch(manifestUrl)
-  if (!response.ok) throw new Error(`TDOC Export: cannot load ${manifestUrl}`)
-  const manifest = await response.json() as Manifest
 
-  if (config.customCss) {
-    const link = document.createElement("link")
-    link.rel = "stylesheet"
-    link.href = config.customCss
-    document.head.append(link)
-  }
+  // The export control must remain visible even if the manifest or optional
+  // stylesheets fail to load. Fetch the document index only after a click.
   injectStyles()
   const button = document.createElement("button")
   button.id = "tdoc-export-button"
   button.type = "button"
   button.className = "tdoc-export-trigger"
   button.title = "Экспортировать документы"
-  button.innerHTML = `<img alt="" src="${escapeAttr(config.iconPath)}"><span>${escapeHtml(config.buttonLabel)}</span>`
-  button.addEventListener("click", () => openDialog(manifest, config))
-  mountButton(button, config.toolbarSelector)
-  // Quartz layouts may hydrate toolbar items after DOMContentLoaded.
-  new MutationObserver(() => mountButton(button, config.toolbarSelector))
-    .observe(document.body, { childList: true, subtree: true })
+  const icon = document.createElement("img")
+  icon.alt = ""
+  const updateIconForTheme = () => {
+    const theme = document.documentElement.getAttribute("saved-theme")
+    icon.src = theme === "dark" ? (cfg.iconPathDark ?? cfg.iconPath) : (cfg.iconPathLight ?? cfg.iconPath)
+  }
+  updateIconForTheme()
+  icon.onerror = () => { icon.remove() }
+  document.addEventListener("themechange", updateIconForTheme)
+  const label = document.createElement("span")
+  label.textContent = cfg.buttonLabel
+  button.append(icon, label)
+  button.addEventListener("click", async () => {
+    button.disabled = true
+    try {
+      const response = await fetch(cfg.manifestPath)
+      if (!response.ok) throw new Error(`Не удалось загрузить индекс документов: ${response.status}`)
+      const manifest = await response.json() as Manifest
+      if (cfg.mathCss && !document.querySelector(`link[href="${cfg.mathCss}"]`)) {
+        const mathLink = document.createElement("link")
+        mathLink.rel = "stylesheet"
+        mathLink.href = cfg.mathCss
+        document.head.append(mathLink)
+      }
+      if (cfg.customCss && !document.querySelector(`link[href="${cfg.customCss}"]`)) {
+        const link = document.createElement("link")
+        link.rel = "stylesheet"
+        link.href = cfg.customCss
+        document.head.append(link)
+      }
+      openDialog(manifest, cfg)
+    } catch (error) {
+      console.error("TDOC Export:", error)
+      window.alert(`Не удалось открыть экспорт: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      button.disabled = false
+    }
+  })
+  mountButton(button, cfg.toolbarSelector)
+  const observer = new MutationObserver(() => mountButton(button, cfg.toolbarSelector))
+  observer.observe(document.body, { childList: true, subtree: true })
 }
 
 function mountButton(button: HTMLButtonElement, selector: string) {
@@ -77,39 +122,136 @@ function mountButton(button: HTMLButtonElement, selector: string) {
 
   if (button.parentElement !== row) row.append(button)
 }
-
 function injectStyles() {
   if (document.getElementById("tdoc-export-styles")) return
   const style = document.createElement("style")
   style.id = "tdoc-export-styles"
   style.textContent = `
-    .tdoc-export-trigger{display:inline-flex;align-items:center;gap:.45rem;border:1px solid var(--lightgray);
-      border-radius:8px;padding:.45rem .65rem;background:var(--light);color:var(--dark);cursor:pointer;
-      font:inherit;font-size:.9rem;transition:background .15s,border-color .15s}
+    #tdoc-export-toolbar{display:flex;flex-direction:row;flex-wrap:wrap !important;
+      box-sizing:border-box;width:100%;max-width:100%;min-width:0}
+    #tdoc-export-toolbar > #tdoc-export-row{display:block;position:relative;
+      box-sizing:border-box;width:100% !important;max-width:100% !important;min-width:0;
+      flex:0 0 100% !important;order:999;margin:.5rem 0 0}
+    .tdoc-export-trigger{display:flex;box-sizing:border-box;width:100%;height:var(--tdoc-export-height,40px);
+      min-width:0;align-items:center;justify-content:center;gap:.4rem;border:1px solid var(--lightgray);
+      border-radius:8px;padding:.4rem .6rem;background:var(--light);color:var(--dark);
+      cursor:pointer;font:inherit;font-size:.9rem}
     .tdoc-export-trigger:hover{background:var(--highlight);border-color:var(--secondary)}
     .tdoc-export-trigger img{width:18px;height:18px;object-fit:contain}
-    .tdoc-export-backdrop{position:fixed;inset:0;z-index:10000;background:#0008;display:grid;place-items:center;padding:1rem}
-    .tdoc-export-dialog{width:min(760px,96vw);max-height:88vh;overflow:auto;background:var(--light);
-      color:var(--dark);border:1px solid var(--lightgray);border-radius:14px;padding:1.2rem;
-      box-shadow:0 18px 60px #0004;font:inherit}
+    .tdoc-export-backdrop{position:fixed;inset:0;z-index:10000;background:#0008;display:grid;
+      place-items:center;padding:1rem}
+    .tdoc-export-dialog{box-sizing:border-box;width:min(780px,96vw);max-height:90vh;overflow:auto;
+      background:var(--light);color:var(--dark);border:1px solid var(--lightgray);
+      border-radius:14px;padding:1.2rem;box-shadow:0 18px 60px #0004;font:inherit}
     .tdoc-export-dialog h2{margin:.1rem 0 1rem;font-size:1.25rem}
-    .tdoc-export-toolbar{display:flex;gap:.6rem;flex-wrap:wrap;margin:.7rem 0}
+    .tdoc-export-toolbar{display:flex;gap:.5rem;flex-wrap:wrap;margin:.7rem 0}
     .tdoc-export-dialog button,.tdoc-export-dialog select{font:inherit}
-    .tdoc-export-action{border:1px solid var(--lightgray);background:var(--light);color:var(--dark);border-radius:8px;padding:.5rem .8rem;cursor:pointer}
+    .tdoc-export-action{border:1px solid var(--lightgray);background:var(--light);color:var(--dark);
+      border-radius:8px;padding:.5rem .8rem;cursor:pointer}
     .tdoc-export-primary{background:var(--secondary);color:white;border-color:var(--secondary)}
-    .tdoc-export-tree{border:1px solid var(--lightgray);border-radius:8px;padding:.6rem;max-height:42vh;overflow:auto}
-    .tdoc-export-node{display:flex;align-items:center;gap:.5rem;padding:.22rem .1rem}
-    .tdoc-export-node label{cursor:pointer}
+    .tdoc-export-action:disabled{opacity:.55;cursor:wait}
+    .tdoc-export-tree{border:1px solid var(--lightgray);border-radius:8px;padding:.55rem;
+      max-height:43vh;overflow:auto}
+    .tdoc-export-tree-row{display:flex;align-items:center;gap:.45rem;min-height:30px;padding:2px 5px;
+      border-radius:5px;color:var(--dark)}
+    .tdoc-export-tree-row:hover{background:var(--highlight)}
+    /* Explorer labels mirror quartz-community/explorer: folder rows use the
+       header font and secondary color; document rows use the body font. */
+    .tdoc-export-folder .tdoc-export-tree-row{color:var(--secondary);font-family:var(--headerFont);font-size:.95rem;font-weight:600}
+    .tdoc-export-folder-label{font:inherit;color:inherit;line-height:1.5rem}
+    .tdoc-export-folder .tdoc-export-tree-row:hover{color:var(--tertiary)}
+    .tdoc-export-file-label{font-family:var(--bodyFont);font-weight:400;color:var(--dark);opacity:.75;line-height:1.5rem}
+    .tdoc-export-file-label:hover{opacity:1;color:var(--tertiary)}
+    .tdoc-export-folder-icon{margin-right:5px;color:var(--secondary);font-size:.95rem}
+    .tdoc-export-tree-row input[type=checkbox]{flex:0 0 16px;order:-1}
+    .tdoc-export-tree-row label{display:flex;align-items:center;gap:.45rem;min-width:0;cursor:pointer}
+    .tdoc-export-disclosure{width:18px;height:22px;flex:0 0 18px;border:0;background:transparent;
+      color:var(--secondary);padding:0;font-size:1.05rem;cursor:pointer}
+    .tdoc-export-disclosure[aria-expanded=false]{font-size:1.25rem}
+    .tdoc-export-folder-icon{color:var(--secondary);font-size:.95rem}
+    .tdoc-export-file-icon{color:var(--gray);font-size:.9rem}
+    .tdoc-export-children{padding-left:1.35rem;border-left:1px solid var(--lightgray);margin-left:13px}
+    .tdoc-export-file-spacer{width:18px;flex:0 0 18px}
+    .tdoc-export-tree input[type=checkbox]{accent-color:#33856E}
     .tdoc-export-muted{opacity:.72;font-size:.86rem}
-    .tdoc-export-footer{display:flex;justify-content:space-between;gap:.8rem;align-items:center;flex-wrap:wrap;margin-top:1rem}
-    .tdoc-export-close{float:right;border:0;background:transparent;color:var(--dark);font-size:1.4rem;cursor:pointer}
-    .tdoc-export-status{min-height:1.3em;margin-top:.5rem;color:var(--secondary);font-size:.9rem}
-    @media(max-width:600px){.tdoc-export-trigger{min-height:44px}.tdoc-export-dialog{padding:.9rem}}
+    .tdoc-export-footer{display:flex;justify-content:space-between;gap:.8rem;align-items:center;
+      flex-wrap:wrap;margin-top:1rem}
+    .tdoc-export-close{float:right;border:0;background:transparent;color:var(--dark);
+      font-size:1.4rem;cursor:pointer}
+    .tdoc-export-status{min-height:1.3em;margin-top:.6rem;color:#33856E;font-size:.9rem}
+    /* Consistent accent color for plugin actions and selection states. */
+    .tdoc-export-dialog{--tdoc-export-accent:#33856E}
+    .tdoc-export-dialog .tdoc-export-action{
+      border-color:#33856E;background:#33856E;color:#fff
+    }
+    .tdoc-export-dialog .tdoc-export-action:hover:not(:disabled){
+      border-color:#286b59;background:#286b59
+    }
+    .tdoc-export-dialog .tdoc-export-primary{
+      border-color:#33856E;background:#33856E;color:#fff
+    }
+    /* Native form controls use the same TDOC accent as the action buttons. */
+    .tdoc-export-dialog select{
+      border:1px solid #33856E;border-radius:4px;accent-color:#33856E
+    }
+    .tdoc-export-dialog select option:checked{
+      background:#33856E;color:#fff
+    }
+    .tdoc-export-dialog input[type="checkbox"]{
+      appearance:none;-webkit-appearance:none;accent-color:#33856E;
+      width:16px;height:16px;min-width:16px;margin:0 5px 0 0;
+      border:1.5px solid #33856E;border-radius:3px;background:transparent;
+      display:inline-grid;place-content:center;vertical-align:middle;cursor:pointer
+    }
+    .tdoc-export-dialog input[type="checkbox"]:checked{
+      background:#33856E;border-color:#33856E
+    }
+    .tdoc-export-dialog input[type="checkbox"]{
+      position:relative;box-sizing:border-box;flex:0 0 16px;margin:0;
+      vertical-align:middle
+    }
+    .tdoc-export-dialog input[type="checkbox"]:checked::after{
+      content:"";position:absolute;left:50%;top:50%;width:7px;height:4px;
+      border:solid #fff;border-width:0 0 2px 2px;
+      transform:translate(-50%,-60%) rotate(-45deg);margin:0
+    }
+    .tdoc-export-dialog .tdoc-export-node{
+      display:flex;align-items:center;gap:.5rem
+    }
+    .tdoc-export-dialog .tdoc-export-node input[type="checkbox"]{
+      align-self:center;justify-self:center
+    }
+    .tdoc-export-dialog input[type="checkbox"]:focus-visible,
+    .tdoc-export-dialog select:focus-visible,
+    .tdoc-export-dialog button:focus-visible{
+      outline:2px solid #33856E;outline-offset:2px
+    }
+    .tdoc-export-dialog .tdoc-export-node:has(input[type="checkbox"]:checked){
+      background:color-mix(in srgb,#33856E 12%,transparent);border-radius:5px
+    }
+    @media(max-width:800px){
+      .tdoc-export-dialog{padding:.9rem}
+      /* Compact toolbar: search, theme, reader mode and export share one line. */
+      #tdoc-export-toolbar{--tdoc-export-accent:#33856E;display:flex !important;
+        flex-direction:row !important;flex-wrap:nowrap !important;align-items:center;
+        justify-content:flex-start !important;column-gap:.5rem !important}
+      #tdoc-export-toolbar .search{flex:1 1 0 !important;width:auto !important;min-width:0 !important}
+      #tdoc-export-toolbar > #tdoc-export-row{
+        display:flex;flex:0 0 40px !important;width:40px !important;max-width:40px !important;
+        min-width:40px;margin:0 !important;padding:0;order:999;align-items:center;justify-content:center;
+        transform:translateX(-10px)
+      }
+      #tdoc-export-button{display:flex;width:40px;height:var(--tdoc-export-height,40px);
+        min-width:40px;max-width:40px;padding:0;gap:0;flex:0 0 40px;justify-content:center;
+        border:0 !important;outline:0;box-shadow:none;background:transparent}
+      #tdoc-export-button span{display:none !important}
+      #tdoc-export-button img{display:block;width:20px;height:20px;object-fit:contain}
+    }
   `
   document.head.append(style)
 }
 
-function openDialog(manifest: Manifest, config: NonNullable<typeof cfg>) {
+function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
   const backdrop = document.createElement("div")
   backdrop.className = "tdoc-export-backdrop"
   const dialog = document.createElement("section")
@@ -118,13 +260,13 @@ function openDialog(manifest: Manifest, config: NonNullable<typeof cfg>) {
   dialog.setAttribute("aria-modal", "true")
   dialog.setAttribute("aria-label", "Экспорт документов")
   dialog.innerHTML = `
-    <button class="tdoc-export-close" aria-label="Закрыть">×</button>
+    <button class="tdoc-export-close" type="button" aria-label="Закрыть">×</button>
     <h2>Экспорт документов</h2>
-    <p class="tdoc-export-muted">Выберите разделы или отдельные документы, затем формат файла.</p>
+    <p class="tdoc-export-muted">Выберите папки или отдельные документы, затем формат файла.</p>
     <div class="tdoc-export-toolbar">
-      <button class="tdoc-export-action" data-action="all">Выбрать всё</button>
-      <button class="tdoc-export-action" data-action="none">Снять выбор</button>
-      <button class="tdoc-export-action" data-action="explorer">Выбрать видимые в проводнике</button>
+      <button class="tdoc-export-action" type="button" data-action="all">Выбрать всё</button>
+      <button class="tdoc-export-action" type="button" data-action="none">Снять выбор</button>
+      <button class="tdoc-export-action" type="button" data-action="explorer">Выбрать видимые в проводнике</button>
     </div>
     <div class="tdoc-export-tree"></div>
     <div class="tdoc-export-footer">
@@ -133,199 +275,596 @@ function openDialog(manifest: Manifest, config: NonNullable<typeof cfg>) {
       </label>
       <label><input id="tdoc-export-images" type="checkbox" checked> Изображения</label>
       <label><input id="tdoc-export-toc" type="checkbox" checked> Содержание</label>
-      <button class="tdoc-export-action tdoc-export-primary" data-action="export">Экспортировать</button>
+      <button class="tdoc-export-action tdoc-export-primary" type="button" data-action="export">Экспортировать</button>
     </div>
     <div class="tdoc-export-status" aria-live="polite"></div>
   `
   backdrop.append(dialog)
   document.body.append(backdrop)
-  const tree = dialog.querySelector(".tdoc-export-tree") as HTMLElement
+  const tree = dialog.querySelector<HTMLElement>(".tdoc-export-tree")!
   renderTree(tree, manifest.documents)
   const close = () => backdrop.remove()
   dialog.querySelector(".tdoc-export-close")!.addEventListener("click", close)
-  backdrop.addEventListener("click", e => { if (e.target === backdrop) close() })
-  dialog.addEventListener("click", async e => {
-    const button = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-action]")
+  backdrop.addEventListener("click", (event) => { if (event.target === backdrop) close() })
+  document.addEventListener("keydown", function escape(event) {
+    if (event.key === "Escape") { close(); document.removeEventListener("keydown", escape) }
+  })
+  dialog.addEventListener("click", async (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-action]")
     if (!button) return
     const action = button.dataset.action
     if (action === "all" || action === "none") {
-      tree.querySelectorAll<HTMLInputElement>("input[type=checkbox]").forEach(x => x.checked = action === "all")
+      tree.querySelectorAll<HTMLInputElement>("input[type=checkbox]").forEach((box) => {
+        box.checked = action === "all"
+        box.indeterminate = false
+      })
       return
     }
     if (action === "explorer") {
-      selectExplorerEntries(tree, config.explorerSelector)
+      selectExplorerEntries(tree, manifest.documents, cfg.explorerSelector)
       return
     }
-    if (action === "export") {
-      const ids = [...tree.querySelectorAll<HTMLInputElement>("input[data-slug]:checked")].map(x => x.dataset.slug!)
-      const selected = manifest.documents.filter(d => ids.includes(d.slug))
-      if (!selected.length) { status("Выберите хотя бы один документ."); return }
-      button.disabled = true
-      try {
-        const opts = {
-          images: (dialog.querySelector("#tdoc-export-images") as HTMLInputElement).checked,
-          toc: (dialog.querySelector("#tdoc-export-toc") as HTMLInputElement).checked,
-        }
-        const format = (dialog.querySelector("#tdoc-export-format") as HTMLSelectElement).value
-        if (format === "docx") await exportDocx(selected, opts)
-        else await exportPdf(selected, opts, config.themeXml)
-        status("Документ сформирован.")
-      } catch (err) {
-        console.error(err); status(`Ошибка экспорта: ${err instanceof Error ? err.message : String(err)}`)
-      } finally { button.disabled = false }
+    if (action !== "export") return
+    const selectedSlugs = new Set([...tree.querySelectorAll<HTMLInputElement>("input[data-slug]:checked")].map((box) => box.dataset.slug!))
+    tree.querySelectorAll<HTMLInputElement>("input[data-folder]:checked[data-index-slug]").forEach(box => selectedSlugs.add(box.dataset.indexSlug!))
+    const selected = manifest.documents.filter((doc) => selectedSlugs.has(doc.slug))
+    if (!selected.length) { setStatus("Выберите хотя бы один документ."); return }
+    button.disabled = true
+    setStatus("Подготовка файлов…")
+    try {
+      const options = {
+        images: dialog.querySelector<HTMLInputElement>("#tdoc-export-images")!.checked,
+        toc: dialog.querySelector<HTMLInputElement>("#tdoc-export-toc")!.checked,
+      }
+      const format = dialog.querySelector<HTMLSelectElement>("#tdoc-export-format")!.value
+      // Open synchronously in the click gesture so the browser does not block
+      // the print window after asynchronous document preparation.
+      const printWindow = format === "pdf" ? window.open("", "_blank") : null
+      if (format === "pdf" && !printWindow) throw new Error("Браузер заблокировал окно печати. Разрешите всплывающие окна для TDOC.")
+      const theme = await loadTheme(cfg.themeXml)
+      const linkContext = createLinkContext(selected, manifest.documents)
+      if (format === "docx") {
+        await exportDocx(selected, options, theme, linkContext)
+        setStatus("DOCX сформирован.")
+      } else {
+        await exportPdf(selected, options, theme, linkContext, printWindow!)
+        setStatus("Документ подготовлен. В окне печати выберите «Сохранить как PDF».")
+      }
+    } catch (error) {
+      console.error(error)
+      setStatus(`Ошибка экспорта: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      button.disabled = false
     }
   })
-  function status(message: string) {
-    ;(dialog.querySelector(".tdoc-export-status") as HTMLElement).textContent = message
+  function setStatus(message: string) {
+    dialog.querySelector<HTMLElement>(".tdoc-export-status")!.textContent = message
   }
 }
 
 function renderTree(root: HTMLElement, docs: Doc[]) {
-  const folders = new Map<string, Doc[]>()
+  type TreeNode = { name: string; path: string; folders: Map<string, TreeNode>; docs: Doc[]; indexDoc?: Doc; folderOrder?: number }
+  const rootNode: TreeNode = { name: "", path: "", folders: new Map(), docs: [] }
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })
   for (const doc of docs) {
-    const key = doc.folder || "Документы"
-    folders.set(key, [...(folders.get(key) ?? []), doc])
+    const parts = doc.slug.split("/").filter(Boolean)
+    const isIndex = doc.isIndex ?? parts.at(-1)?.toLowerCase() === "index"
+    let node = rootNode
+    for (const part of parts.slice(0, -1)) {
+      const nextPath = node.path ? node.path + "/" + part : part
+      if (!node.folders.has(part)) node.folders.set(part, { name: part, path: nextPath, folders: new Map(), docs: [] })
+      node = node.folders.get(part)!
+    }
+    if (isIndex) { if (node !== rootNode) { node.indexDoc = doc; node.folderOrder = doc.folderOrder } }
+    else node.docs.push(doc)
   }
-  root.innerHTML = [...folders.entries()].sort(([a],[b]) => a.localeCompare(b,"ru")).map(([folder, entries]) => `
-    <div class="tdoc-export-folder">
-      <div class="tdoc-export-node"><input type="checkbox" data-folder="${escapeAttr(folder)}" id="${idFor(folder)}">
-      <label for="${idFor(folder)}"><strong>📁 ${escapeHtml(folder)}</strong></label></div>
-      <div style="padding-left:1.5rem">${entries.map(doc => `
-        <div class="tdoc-export-node"><input type="checkbox" data-slug="${escapeAttr(doc.slug)}" id="${idFor(doc.slug)}">
-        <label for="${idFor(doc.slug)}">${escapeHtml(doc.title)}</label></div>`).join("")}</div>
-    </div>`).join("")
-  root.querySelectorAll<HTMLInputElement>("input[data-folder]").forEach(folderBox => {
-    folderBox.addEventListener("change", () => {
-      const parent = folderBox.closest(".tdoc-export-folder")!
-      parent.querySelectorAll<HTMLInputElement>("input[data-slug]").forEach(x => x.checked = folderBox.checked)
-    })
-  })
-  root.querySelectorAll<HTMLInputElement>("input[data-slug]").forEach(docBox => {
-    docBox.addEventListener("change", () => {
-      const parent = docBox.closest(".tdoc-export-folder")!
-      const children = [...parent.querySelectorAll<HTMLInputElement>("input[data-slug]")]
-      const folder = parent.querySelector<HTMLInputElement>("input[data-folder]")!
-      folder.checked = children.every(x => x.checked)
-      folder.indeterminate = children.some(x => x.checked) && !folder.checked
-    })
-  })
+  const compare = (a: {isFolder:boolean;name:string;order?:number}, b: {isFolder:boolean;name:string;order?:number}) => {
+    if (a.isFolder !== b.isFolder) return a.isFolder ? 1 : -1
+    const ah = typeof a.order === "number" && Number.isFinite(a.order), bh = typeof b.order === "number" && Number.isFinite(b.order)
+    if (ah && !bh) return -1; if (!ah && bh) return 1
+    if (ah && bh && a.order !== b.order) return a.order! - b.order!
+    return collator.compare(a.name, b.name)
+  }
+  const renderNode = (node: TreeNode): string => {
+    const folders = [...node.folders.values()].sort((a,b)=>compare({isFolder:true,name:a.indexDoc && a.indexDoc.title.toLowerCase()!=="index"?a.indexDoc.title:a.name,order:a.folderOrder},{isFolder:true,name:b.indexDoc && b.indexDoc.title.toLowerCase()!=="index"?b.indexDoc.title:b.name,order:b.folderOrder}))
+    const files = [...node.docs].sort((a,b)=>compare({isFolder:false,name:a.title,order:a.noteOrder},{isFolder:false,name:b.title,order:b.noteOrder}))
+    const fileHtml = files.map(doc => { const id=idFor(doc.slug); return '<div class="tdoc-export-tree-row tdoc-export-file-row"><input type="checkbox" data-slug="' + escapeAttr(doc.slug) + '" id="' + id + '"><label for="' + id + '" class="tdoc-export-file-label">' + escapeHtml(doc.title) + '</label></div>' }).join("")
+    const folderHtml = folders.map(folder => {
+      const id=idFor("folder:"+folder.path), title=folder.indexDoc && folder.indexDoc.title.toLowerCase()!=="index" ? folder.indexDoc.title : folder.name, indexSlug=folder.indexDoc && !folder.indexDoc.isDraft ? folder.indexDoc.slug : ""
+      return '<div class="tdoc-export-folder" data-folder-node="' + escapeAttr(folder.path) + '"><div class="tdoc-export-tree-row"><input type="checkbox" data-folder="' + escapeAttr(folder.path) + '" ' + (indexSlug ? 'data-index-slug="' + escapeAttr(indexSlug) + '"' : "") + ' id="' + id + '"><button class="tdoc-export-disclosure" type="button" aria-label="Свернуть папку" aria-expanded="true">⌄</button><label for="' + id + '" class="tdoc-export-folder-label">' + escapeHtml(title) + '</label></div><div class="tdoc-export-children">' + renderNode(folder) + '</div></div>'
+    }).join("")
+    return fileHtml + folderHtml
+  }
+  root.innerHTML=renderNode(rootNode)
+  root.querySelectorAll<HTMLButtonElement>(".tdoc-export-disclosure").forEach(button=>button.addEventListener("click",()=>{ const folder=button.closest<HTMLElement>(".tdoc-export-folder")!; const children=folder.querySelector<HTMLElement>(":scope > .tdoc-export-children")!; const expanded=button.getAttribute("aria-expanded")==="true"; button.setAttribute("aria-expanded",String(!expanded)); button.textContent=expanded?"›":"⌄"; children.hidden=expanded }))
+  root.querySelectorAll<HTMLInputElement>("input[data-folder]").forEach(box=>box.addEventListener("change",()=>{ const folder=box.closest<HTMLElement>(".tdoc-export-folder")!; folder.querySelectorAll<HTMLInputElement>("input[data-slug],input[data-folder]").forEach(child=>{child.checked=box.checked;child.indeterminate=false}); updateFolderStates(root) }))
+  root.querySelectorAll<HTMLInputElement>("input[data-slug]").forEach(box=>box.addEventListener("change",()=>updateFolderStates(root)))
 }
-
-function selectExplorerEntries(tree: HTMLElement, selector: string) {
+function updateFolderStates(root: Element) {
+  const folders=[...root.querySelectorAll<HTMLElement>(".tdoc-export-folder")].reverse()
+  for(const folder of folders){ const children=folder.querySelector<HTMLElement>(":scope > .tdoc-export-children"); const boxes=children?[...children.querySelectorAll<HTMLInputElement>(":scope > .tdoc-export-tree-row input[data-slug],:scope > .tdoc-export-folder > .tdoc-export-tree-row input[data-folder]")]:[]; const parent=folder.querySelector<HTMLInputElement>(":scope > .tdoc-export-tree-row input[data-folder]"); if(!parent) continue; const ownIndex=Boolean(parent.dataset.indexSlug && parent.checked); parent.checked=boxes.length===0 ? ownIndex : boxes.every(box=>box.checked)&&(!parent.dataset.indexSlug||ownIndex); parent.indeterminate=boxes.some(box=>box.checked||box.indeterminate)&&!parent.checked }
+}
+function selectExplorerEntries(tree: HTMLElement, docs: Doc[], selector: string) {
   const explorer = document.querySelector(selector)
   if (!explorer) return
-  // Generic DOM adapter: links in custom-explorer are matched by their href
-  // against the build manifest slugs. No private Explorer API is assumed.
-  const hrefs = new Set([...explorer.querySelectorAll<HTMLAnchorElement>("a[href]")].map(a => {
-    try { return decodeURIComponent(new URL(a.href).pathname).replace(/\/$/, "") } catch { return "" }
-  }))
-  tree.querySelectorAll<HTMLInputElement>("input[data-slug]").forEach(box => {
-    const slug = box.dataset.slug ?? ""
-    const path = new URL(slug, document.baseURI).pathname.replace(/\/$/, "")
-    box.checked = hrefs.has(path) || hrefs.has(`${path}/`)
-    box.dispatchEvent(new Event("change", { bubbles: true }))
-  })
-}
-
-async function exportDocx(docs: Doc[], opts: { images: boolean; toc: boolean }) {
-  const children: (Paragraph | Table)[] = []
-  for (let i = 0; i < docs.length; i++) {
-    const doc = docs[i]
-    if (i > 0) children.push(new Paragraph({ pageBreakBefore: true, text: "" }))
-    children.push(new Paragraph({ text: doc.title, heading: HeadingLevel.HEADING_1, spacing: { after: 240 } }))
-    const html = await marked.parse(doc.markdown)
-    children.push(...await htmlToDocxBlocks(html, doc.url, opts.images))
+  const hrefs = new Set([...explorer.querySelectorAll<HTMLAnchorElement>(".explorer-content a[href], a[href]")]
+    .filter((anchor) => anchor.getClientRects().length > 0)
+    .map((anchor) => {
+      try { return normalizePath(new URL(anchor.getAttribute("href")!, location.href).pathname) }
+      catch { return "" }
+    }))
+  for (const box of tree.querySelectorAll<HTMLInputElement>("input[data-slug]")) {
+    const doc = docs.find((item) => item.slug === box.dataset.slug)
+    box.checked = Boolean(doc && hrefs.has(normalizePath(new URL(doc.url, location.origin).pathname)))
+    updateFolderStates(tree)
   }
-  const document = new Document({
-    sections: [{ properties: {}, children }],
-    styles: { default: { document: { run: { font: "Arial", size: 22 } } } },
-  })
-  const blob = await Packer.toBlob(document)
-  downloadBlob(blob, "tdoc-export.docx")
 }
 
-async function htmlToDocxBlocks(html: string, baseUrl: string, includeImages: boolean): Promise<(Paragraph | Table)[]> {
+function normalizePath(path: string) {
+  return decodeURIComponent(path).replace(/\\/g, "/").replace(/\/+$/, "") || "/"
+}
+
+async function loadTheme(url?: string): Promise<Theme> {
+  const theme: Theme = {
+    margins: [12, 14, 15, 14],
+    font: "Arial",
+    fontSize: "11pt",
+    color: "#222222",
+    headings: new Map(),
+    tableBorder: "#B8B8B8",
+    tableHeader: "#EAF0F5",
+    tablePadding: "5pt",
+  }
+  if (!url) return theme
+  try {
+    const response = await fetch(url)
+    if (!response.ok) return theme
+    const xml = new DOMParser().parseFromString(await response.text(), "application/xml")
+    if (xml.querySelector("parsererror")) return theme
+    const margins = xml.querySelector("margins")
+    if (margins) theme.margins = ["top", "right", "bottom", "left"].map((key, index) =>
+      parseFloat(margins.getAttribute(key) ?? String(theme.margins[index]))) as Theme["margins"]
+    const font = xml.querySelector("document > font")
+    if (font) {
+      theme.font = font.getAttribute("family") ?? theme.font
+      theme.fontSize = font.getAttribute("size") ?? theme.fontSize
+      theme.color = font.getAttribute("color") ?? theme.color
+    }
+    xml.querySelectorAll("heading").forEach((node) => {
+      const level = Number(node.getAttribute("level"))
+      if (level) theme.headings.set(level, {
+        size: node.getAttribute("size") ?? undefined,
+        color: node.getAttribute("color") ?? undefined,
+        before: node.getAttribute("before") ?? undefined,
+        after: node.getAttribute("after") ?? undefined,
+      })
+    })
+    const table = xml.querySelector("table")
+    if (table) {
+      theme.tableBorder = table.getAttribute("border-color") ?? theme.tableBorder
+      theme.tableHeader = table.getAttribute("header-background") ?? theme.tableHeader
+      theme.tablePadding = table.getAttribute("cell-padding") ?? theme.tablePadding
+    }
+  } catch (error) {
+    console.warn("TDOC Export: не удалось прочитать XML-тему", error)
+  }
+  return theme
+}
+
+function createLinkContext(selected: Doc[], allDocs: Doc[]): LinkContext {
+  return {
+    selectedSlugs: new Set(selected.map(doc => normalizeSlug(doc.slug))),
+    bySlug: new Map(allDocs.map(doc => [normalizeSlug(doc.slug), doc])),
+  }
+}
+function normalizeSlug(value: string) {
+  return decodeURIComponent(value).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").replace(/\.md$/i, "").toLocaleLowerCase()
+}
+function docAnchor(slug: string) { return "tdoc-doc-" + idFor(normalizeSlug(slug)) }
+function headingKey(value: string) {
+  return value.trim().toLocaleLowerCase().replace(/[*_~]/g, "").replace(/[^\p{L}\p{N}\s-]/gu, "").replace(/\s+/g, "-")
+}
+function headingAnchor(slug: string, heading: string) { return docAnchor(slug) + "-h-" + idFor(headingKey(heading)) }
+function blockAnchor(slug: string, blockId: string) { return docAnchor(slug) + "-b-" + idFor(blockId.replace(/^\^/, "")) }
+function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
+  const [rawPath, rawHeading] = target.split("#", 2)
+  const path = rawPath.trim() || doc.slug
+  const base = doc.slug.includes("/") ? doc.slug.slice(0, doc.slug.lastIndexOf("/") + 1) : ""
+  const candidates = [normalizeSlug(path), normalizeSlug(base + path), normalizeSlug(path.replace(/\.md$/i, ""))]
+  const resolved = candidates.map(candidate => links.bySlug.get(candidate)).find(Boolean)
+  const heading = rawHeading?.trim()
+  if (resolved) {
+    const anchor = heading ? (heading.startsWith("^") ? blockAnchor(resolved.slug, heading) : headingAnchor(resolved.slug, heading)) : docAnchor(resolved.slug)
+    if (links.selectedSlugs.has(normalizeSlug(resolved.slug))) return "#" + anchor
+    return new URL(resolved.url, location.origin).href + (heading ? "#" + (heading.startsWith("^") ? heading.slice(1) : headingKey(heading)) : "")
+  }
+  const sitePath = path.replace(/\.md$/i, "")
+  return new URL(sitePath + (heading ? "#" + (heading.startsWith("^") ? heading.slice(1) : headingKey(heading)) : ""), new URL(doc.url, location.origin)).href
+}
+async function markdownHtml(doc: Doc, links: LinkContext) {
+  const withBlockMarkers = doc.markdown.replace(/^\^([A-Za-z0-9_-]+)\s*$/gm, (_all, blockId: string) => `<span data-tdoc-block="${blockId}"></span>`)
+  let source = withBlockMarkers.replace(/!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
+    (_all, target: string, alt?: string) => "![" + (alt ?? target.trim()) + "](" + resolveAssetUrl(target.trim(), doc) + ")")
+  source = source.replace(/(?<!!)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_all, target: string, alias?: string) => {
+    const href = resolveWikiTarget(target, doc, links)
+    const label = alias?.trim() || target.split("#").pop()?.trim() || target.split("/").pop() || target
+    return "[" + label + "](" + href + ")"
+  })
+  source = source.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_all, label: string, rawHref: string) => {
+    const href = rawHref.trim()
+    if (/^#tdoc-/.test(href)) return _all
+    if (/^#\^/.test(href)) return "[" + label + "](#" + blockAnchor(doc.slug, decodeURIComponent(href.slice(2))) + ")"
+    if (/^#/.test(href)) return "[" + label + "](#" + headingAnchor(doc.slug, decodeURIComponent(href.slice(1))) + ")"
+    if (/^(https?:|mailto:|tel:)/i.test(href) || /\.(?:png|jpe?g|gif|svg|webp|pdf|zip)(?:[?#]|$)/i.test(href)) return _all
+    if (/\.md(?:#|$)/i.test(href) || (!/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith("/"))) {
+      const [path, fragment] = href.split("#", 2)
+      const resolved = resolveWikiTarget(path, doc, links)
+      return "[" + label + "](" + resolved + (fragment ? "#" + encodeURIComponent(fragment) : "") + ")"
+    }
+    return _all
+  })
+  const math: Array<{ latex: string; display: boolean }> = []
+  source = source.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(?<!\$)\$([^\n$]+?)\$(?!\$)/g,
+    (_all, blockDollar: string, blockBracket: string, inlineParen: string, inlineDollar: string) => {
+      const display = blockDollar !== undefined || blockBracket !== undefined
+      const latex = blockDollar ?? blockBracket ?? inlineParen ?? inlineDollar ?? ""
+      const token = "TDOCMATHPLACEHOLDER" + math.length + "END"
+      math.push({ latex, display })
+      return display ? "\n\n" + token + "\n\n" : token
+    })
+  let html = await marked.parse(source, { gfm: true, breaks: false })
+  const parsed = new DOMParser().parseFromString(html, "text/html")
+  parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6").forEach(heading => {
+    heading.id = headingAnchor(doc.slug, heading.textContent ?? "")
+  })
+  parsed.querySelectorAll(".article-meta,.content-meta,.page-meta,.metadata,.publish-date,.modified-date,[data-page-metadata]").forEach(node => node.remove())
+  parsed.body.querySelector("h1")?.setAttribute("data-tdoc-doc-anchor", docAnchor(doc.slug))
+  parsed.querySelectorAll<HTMLElement>("span[data-tdoc-block]").forEach(marker => {
+    const blockId = marker.dataset.tdocBlock ?? ""
+    const parent = marker.parentElement
+    const target = (parent?.previousElementSibling as HTMLElement | null) ?? parent
+    if (target && blockId) target.id = blockAnchor(doc.slug, blockId)
+    marker.remove()
+  })
+  html = parsed.body.innerHTML
+  math.forEach((item, index) => {
+    const rendered = katex.renderToString(item.latex, { displayMode: item.display, throwOnError: false, strict: "ignore" })
+    html = html.replaceAll("TDOCMATHPLACEHOLDER" + index + "END", rendered)
+  })
+  return html
+}
+
+function siteAssetPath(path: string, doc: Doc): string {
+  const page = new URL(doc.url, location.origin)
+  const baseSegments = page.pathname.split("/").filter(Boolean)
+  const basePrefix = baseSegments.length > 1 ? "/" + baseSegments[0] : ""
+  const normalized = path.replace(/^\/+/, "")
+  return new URL((basePrefix || "") + "/" + normalized, location.origin).href
+}
+
+function resolveAssetUrl(source: string, doc: Doc): string {
+  const cleaned = source.trim().replace(/^<|>$/g, "").replace(/\\/g, "/")
+  if (/^(https?:|data:|blob:)/i.test(cleaned)) return cleaned
+  const pageUrl = new URL(doc.url, location.origin)
+  const pathOnly = cleaned.split(/[?#]/, 1)[0].replace(/^\/+/, "")
+  const normalized = pathOnly.replace(/^content\//i, "")
+  if (/^(media|files|static)\//i.test(normalized)) return siteAssetPath(normalized.replace(/^media\//i, "Media/"), doc)
+  return new URL(cleaned, pageUrl).href
+}
+
+/**
+ * Resolve the exact path authored in Markdown first. For Obsidian attachments,
+ * also try that same relative path under content/media; never fall back to a
+ * basename because two folders may contain different files with the same name.
+ */
+function resolveAssetCandidates(source: string, doc: Doc): string[] {
+  const cleaned = source.trim().replace(/^<|>$/g, "").replace(/\\/g, "/")
+  if (/^(https?:|data:|blob:)/i.test(cleaned)) return [cleaned]
+  const pageUrl = new URL(doc.url, location.origin)
+  const pathOnly = cleaned.split(/[?#]/, 1)[0].replace(/^\/+/, "")
+  const normalized = pathOnly.replace(/^content\//i, "")
+  const candidates: string[] = [resolveAssetUrl(cleaned, doc)]
+  if (/^(media|files|static)\//i.test(normalized)) {
+    candidates.push(siteAssetPath(normalized.replace(/^media\//i, "Media/"), doc))
+  } else {
+    // Preserve all path segments from the Markdown/Obsidian target.
+    const attachmentPath = normalized.includes("/") ? normalized : normalized
+    candidates.push(siteAssetPath("Media/" + attachmentPath, doc))
+  }
+  return [...new Set(candidates)]
+}
+
+async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext) {
+  const blocks: any[] = []
+  if (options.toc) {
+    blocks.push(new Paragraph({ text: "Содержание", heading: HeadingLevel.HEADING_1 }))
+    for (const doc of docs) {
+      blocks.push(new Paragraph({ children: [new TextRun({ text: doc.title, bold: true })], spacing: { after: 80 } }))
+      const headings = [...doc.markdown.matchAll(/^#{1,3}\s+(.+)$/gm)]
+      for (const match of headings) blocks.push(new Paragraph({ text: "  " + match[1].replace(/[#*_`]/g, ""), spacing: { after: 40 } }))
+    }
+    blocks.push(new Paragraph({ pageBreakBefore: true, text: "" }))
+  }
+  for (let index = 0; index < docs.length; index++) {
+    const doc = docs[index]
+    if (index > 0) blocks.push(new Paragraph({ pageBreakBefore: true, text: "" }))
+    blocks.push(new Paragraph({
+      text: doc.title,
+      heading: HeadingLevel.HEADING_1,
+      children: [new Bookmark({ id: docAnchor(doc.slug), children: [new TextRun(doc.title)] })],
+      spacing: { before: 360, after: 200 },
+    }))
+    const html = await markdownHtml(doc, links)
+    blocks.push(...await htmlToDocxBlocks(html, doc, options.images, theme))
+  }
+  const docx = new Document({
+    sections: [{
+      properties: {
+        page: {
+          size: { width: 11906, height: 16838 },
+          margin: {
+            top: mmToTwip(theme.margins[0]),
+            right: mmToTwip(theme.margins[1]),
+            bottom: mmToTwip(theme.margins[2]),
+            left: mmToTwip(theme.margins[3]),
+          },
+        },
+      },
+      children: blocks,
+    }],
+    styles: { default: { document: { run: { font: theme.font, size: ptToHalfPoint(theme.fontSize), color: theme.color.replace("#", "") } } } },
+  })
+  downloadBlob(await Packer.toBlob(docx), makeFilename(docs, "docx"))
+}
+
+async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, theme: Theme): Promise<any[]> {
   const parsed = new DOMParser().parseFromString(`<main>${html}</main>`, "text/html")
-  const result: (Paragraph | Table)[] = []
-  for (const node of [...parsed.querySelector("main")!.children]) {
+  const main = parsed.querySelector("main")!
+  const result: any[] = []
+  for (const node of [...main.children]) {
     const tag = node.tagName.toLowerCase()
     if (/^h[1-6]$/.test(tag)) {
       const level = Number(tag[1])
-      result.push(new Paragraph({ text: node.textContent ?? "", heading: ([HeadingLevel.HEADING_1,HeadingLevel.HEADING_2,HeadingLevel.HEADING_3,HeadingLevel.HEADING_4,HeadingLevel.HEADING_5,HeadingLevel.HEADING_6][level-1]), spacing:{before:160,after:100} }))
-    } else if (tag === "p" || tag === "blockquote" || tag === "pre" || tag === "li") {
-      const runs = await inlineRuns(node, baseUrl, includeImages)
-      result.push(new Paragraph({ children: runs.length ? runs : [new TextRun(node.textContent ?? "")], bullet: tag === "li" ? { level: 0 } : undefined, indent: tag === "blockquote" ? { left: 500 } : undefined, spacing: { after: 120 } }))
+      result.push(new Paragraph({
+        children: [new Bookmark({ id: node.id || idFor(doc.slug + node.textContent), children: [new TextRun(node.textContent ?? "")] })],
+        heading: headingLevel(level),
+        spacing: { before: ptToTwip(parseFloat(theme.headings.get(level)?.before ?? "10")), after: ptToTwip(parseFloat(theme.headings.get(level)?.after ?? "6")) },
+      }))
+    } else if (tag === "p" || tag === "blockquote" || tag === "pre") {
+      const runs = await inlineRuns(node, doc, includeImages)
+      result.push(new Paragraph({
+        children: [
+          ...(node.id ? [new Bookmark({ id: node.id, children: [new TextRun("")] })] : []),
+          ...(runs.length ? runs : [new TextRun(node.textContent ?? "")]),
+        ],
+        indent: tag === "blockquote" ? { left: 500 } : undefined,
+        spacing: { after: 120 },
+      }))
     } else if (tag === "ul" || tag === "ol") {
-      for (const li of [...node.querySelectorAll(":scope > li")]) {
-        result.push(new Paragraph({ children: await inlineRuns(li, baseUrl, includeImages), bullet: { level: 0 }, spacing: { after: 60 } }))
+      const items = [...node.querySelectorAll(":scope > li")]
+      for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
+        const runs = await inlineRuns(items[itemIndex], doc, includeImages)
+        if (tag === "ol") runs.unshift(new TextRun({ text: `${itemIndex + 1}. ` }))
+        result.push(new Paragraph({ children: runs, bullet: tag === "ul" ? { level: 0 } : undefined, spacing: { after: 60 } }))
       }
     } else if (tag === "table") {
-      const rows = [...node.querySelectorAll("tr")].map(tr => new TableRow({ children: [...tr.querySelectorAll("th,td")].map(cell => new TableCell({ children: [new Paragraph(cell.textContent ?? "")], width: { size: 100 / Math.max(1,tr.children.length), type: WidthType.PERCENTAGE } })) }))
-      if (rows.length) result.push(new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE }, borders: { insideHorizontal: { style: BorderStyle.SINGLE, size: 1, color: "B8B8B8" }, insideVertical: { style: BorderStyle.SINGLE, size: 1, color: "B8B8B8" }, top: { style: BorderStyle.SINGLE, size: 1, color: "B8B8B8" }, bottom: { style: BorderStyle.SINGLE, size: 1, color: "B8B8B8" }, left: { style: BorderStyle.SINGLE, size: 1, color: "B8B8B8" }, right: { style: BorderStyle.SINGLE, size: 1, color: "B8B8B8" } } }))
+      const rows: TableRow[] = []
+      const tableRows = [...node.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr")]
+      const columnCount = Math.max(1, ...tableRows.map(tr => [...tr.children].reduce((sum, cell) => sum + Math.max(1, Number((cell as HTMLTableCellElement).colSpan || 1)), 0)))
+      const columnWidth = 100 / columnCount
+      for (const tr of tableRows) {
+        const cells: TableCell[] = []
+        for (const cell of [...tr.children].filter((el): el is HTMLTableCellElement => /^(TH|TD)$/.test(el.tagName))) {
+          const runs = await inlineRuns(cell, doc, includeImages)
+          const span = Math.max(1, cell.colSpan || 1)
+          cells.push(new TableCell({
+            children: [new Paragraph({ children: runs.length ? runs : [new TextRun(cell.textContent ?? "")], spacing: { before: 0, after: 40 } })],
+            shading: cell.tagName.toLowerCase() === "th" ? { fill: theme.tableHeader.replace("#", "") } : undefined,
+            columnSpan: span > 1 ? span : undefined,
+            width: { size: columnWidth * span, type: WidthType.PERCENTAGE },
+            margins: { top: 80, bottom: 80, left: 90, right: 90 },
+            verticalAlign: "center",
+          }))
+        }
+        rows.push(new TableRow({ children: cells, cantSplit: true }))
+      }
+      if (rows.length) result.push(new Table({
+        rows,
+        width: { size: 100, type: WidthType.PERCENTAGE },
+        borders: Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map((edge) => [edge, { style: BorderStyle.SINGLE, size: 1, color: theme.tableBorder.replace("#", "") }])) as any,
+      }))
     } else if (tag === "hr") result.push(new Paragraph({ text: " " }))
     else if (node.textContent?.trim()) result.push(new Paragraph({ text: node.textContent.trim() }))
   }
   return result
 }
 
-async function inlineRuns(node: Element, baseUrl: string, includeImages: boolean): Promise<TextRun[]> {
-  const runs: TextRun[] = []
-  const walk = async (n: Node, flags = { bold: false, italic: false, code: false }) => {
-    if (n.nodeType === Node.TEXT_NODE) {
-      const value = n.textContent ?? ""
-      if (value) runs.push(new TextRun({ text: value, bold: flags.bold, italics: flags.italic, font: flags.code ? "Consolas" : "Arial" }))
+async function inlineRuns(node: Element, doc: Doc, includeImages: boolean): Promise<any[]> {
+  const runs: any[] = []
+  const visit = async (current: Node, flags = { bold: false, italic: false, code: false }) => {
+    if (current.nodeType === Node.TEXT_NODE) {
+      const value = current.textContent ?? ""
+      if (value) runs.push(new TextRun({ text: value, bold: flags.bold, italics: flags.italic, font: flags.code ? "Consolas" : undefined }))
       return
     }
-    if (!(n instanceof Element)) return
-    const tag = n.tagName.toLowerCase()
+    if (!(current instanceof Element)) return
+    const tag = current.tagName.toLowerCase()
+    if (current.classList.contains("katex")) {
+      const annotation = current.querySelector('annotation[encoding="application/x-tex"]')
+      const latex = annotation?.textContent?.trim() || current.textContent?.trim() || ""
+      const mathText = latexToWordMath(latex)
+      if (mathText) runs.push(new DocxMath({ children: [new MathRun(mathText)] }))
+      return
+    }
+    if (tag === "a") {
+      const href = current.getAttribute("href") ?? ""
+      const text = current.textContent ?? href
+      if (href.startsWith("#")) runs.push(new InternalHyperlink({ anchor: href.slice(1), children: [new TextRun({ text, color: "0563C1", underline: {} })] }))
+      else runs.push(new ExternalHyperlink({ link: href, children: [new TextRun({ text, color: "0563C1", underline: {} })] }))
+      return
+    }
     if (tag === "img" && includeImages) {
+      const src = current.getAttribute("src") ?? ""
       try {
-        const src = new URL(n.getAttribute("src") ?? "", baseUrl).href
-        const res = await fetch(src)
-        const bytes = new Uint8Array(await res.arrayBuffer())
-        runs.push(new TextRun({ text: `[Изображение: ${n.getAttribute("alt") ?? src}]` }))
-        // Image embedding in Word is added as a paragraph in a later enhancement;
-        // retain a readable caption rather than silently dropping inaccessible media.
-      } catch { runs.push(new TextRun({ text: `[Не удалось загрузить изображение: ${n.getAttribute("alt") ?? ""}]` })) }
+        const candidates = resolveAssetCandidates(src, doc)
+        let response: Response | undefined
+        let lastStatus = "network error"
+        for (const candidate of candidates) {
+          try {
+            const attempt = await fetch(candidate, { mode: "cors", credentials: "same-origin" })
+            if (attempt.ok) { response = attempt; break }
+            lastStatus = String(attempt.status)
+          } catch (error) {
+            lastStatus = error instanceof Error ? error.message : String(error)
+          }
+        }
+        if (!response) throw new Error(`${candidates.join(" | ")} (${lastStatus})`)
+        const blob = await response.blob()
+        const objectUrl = URL.createObjectURL(blob)
+        try {
+          const image = new Image()
+          image.src = objectUrl
+          await image.decode()
+          const factor = Math.min(1, 1400 / image.naturalWidth, 1800 / image.naturalHeight)
+          const canvas = document.createElement("canvas")
+          canvas.width = Math.max(1, Math.round(image.naturalWidth * factor))
+          canvas.height = Math.max(1, Math.round(image.naturalHeight * factor))
+          const context = canvas.getContext("2d")!
+          context.fillStyle = "#ffffff"
+          context.fillRect(0, 0, canvas.width, canvas.height)
+          context.drawImage(image, 0, 0, canvas.width, canvas.height)
+          const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("PNG conversion failed")), "image/png"))
+          const bytes = new Uint8Array(await png.arrayBuffer())
+          const scale = Math.min(1, 520 / canvas.width, 680 / canvas.height)
+          runs.push(new ImageRun({ type: "png", data: bytes, transformation: { width: Math.max(1, canvas.width * scale), height: Math.max(1, canvas.height * scale) } }))
+        } finally { URL.revokeObjectURL(objectUrl) }
+      } catch (error) {
+        console.warn("TDOC Export: не удалось встроить изображение", src, error)
+        runs.push(new TextRun({ text: "[Изображение не загружено: " + (current.getAttribute("alt") ?? src) + "]" }))
+      }
       return
     }
-    const next = { bold: flags.bold || ["strong","b"].includes(tag), italic: flags.italic || ["em","i"].includes(tag), code: flags.code || tag === "code" }
-    for (const child of [...n.childNodes]) await walk(child, next)
+    const next = {
+      bold: flags.bold || ["strong", "b"].includes(tag),
+      italic: flags.italic || ["em", "i"].includes(tag),
+      code: flags.code || tag === "code",
+    }
+    for (const child of [...current.childNodes]) await visit(child, next)
   }
-  for (const child of [...node.childNodes]) await walk(child)
+  for (const child of [...node.childNodes]) await visit(child)
   return runs
 }
 
-async function exportPdf(docs: Doc[], opts: { images: boolean; toc: boolean }, themeXml?: string) {
-  const wrapper = document.createElement("article")
-  wrapper.className = "tdoc-export-print"
-  wrapper.innerHTML = docs.map((doc, i) => `<section class="tdoc-export-page ${i ? "tdoc-export-break" : ""}">
-    <h1>${escapeHtml(doc.title)}</h1>${marked.parse(doc.markdown) as string}</section>`).join("")
-  if (!opts.images) wrapper.querySelectorAll("img").forEach(x => x.remove())
-  const css = document.createElement("style")
-  css.textContent = `body{font-family:Arial,sans-serif;color:#222}.tdoc-export-print{font:11pt Arial;line-height:1.5}
-    .tdoc-export-print h1,.tdoc-export-print h2{page-break-after:avoid}.tdoc-export-print img{max-width:100%;height:auto}
-    .tdoc-export-print table{border-collapse:collapse;width:100%}.tdoc-export-print td,.tdoc-export-print th{border:1px solid #aaa;padding:5px}
-    .tdoc-export-break{page-break-before:always;break-before:page}`
-  wrapper.prepend(css)
-  document.body.append(wrapper)
+function latexToWordMath(source: string): string {
+  const greek: Record<string,string> = { alpha:"α", beta:"β", gamma:"γ", delta:"δ", epsilon:"ε", theta:"θ", lambda:"λ", mu:"μ", pi:"π", rho:"ρ", sigma:"σ", phi:"φ", omega:"ω", Gamma:"Γ", Delta:"Δ", Theta:"Θ", Lambda:"Λ", Pi:"Π", Sigma:"Σ", Phi:"Φ", Omega:"Ω" }
+  const symbols: Record<string,string> = { cdot:"·", times:"×", div:"÷", pm:"±", mp:"∓", leq:"≤", geq:"≥", neq:"≠", approx:"≈", infty:"∞", to:"→", rightarrow:"→", leftarrow:"←", degree:"°", sum:"∑", int:"∫" }
+  let value = source.replace(/\\(left|right|mathrm|mathbf|text|operatorname)\b/g, "")
+  value = value.replace(/\\([A-Za-z]+)/g, (_all, name: string) => greek[name] ?? symbols[name] ?? name)
+  value = value.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "$1⁄$2")
+  value = value.replace(/\\sqrt\{([^{}]+)\}/g, "√($1)")
+  const sub: Record<string,string> = { "0":"₀","1":"₁","2":"₂","3":"₃","4":"₄","5":"₅","6":"₆","7":"₇","8":"₈","9":"₉","+":"₊","-":"₋","i":"ᵢ","n":"ₙ","p":"ₚ","t":"ₜ","a":"ₐ","e":"ₑ","k":"ₖ","m":"ₘ" }
+  const sup: Record<string,string> = { "0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹","+":"⁺","-":"⁻","n":"ⁿ","i":"ⁱ" }
+  value = value.replace(/_\{([^{}]+)\}|_([A-Za-z0-9+-])/g, (_m, group: string, single: string) => [...(group ?? single)].map(ch => sub[ch] ?? ch).join(""))
+  value = value.replace(/\^\{([^{}]+)\}|\^([A-Za-z0-9+-])/g, (_m, group: string, single: string) => [...(group ?? single)].map(ch => sup[ch] ?? ch).join(""))
+  return value.replace(/[{}]/g, "").replace(/\\,/g, " ").trim()
+}
+async function imageDimensions(bytes: Uint8Array, mime: string): Promise<{ width: number; height: number }> {
+  const blob = new Blob([bytes.slice().buffer as ArrayBuffer], { type: mime })
+  const url = URL.createObjectURL(blob)
   try {
-    await (html2pdf() as any).set({
-      margin: [12, 14, 15, 14],
-      filename: "tdoc-export.pdf",
-      image: { type: "jpeg", quality: .96 },
-      html2canvas: { scale: 2, useCORS: true, logging: false },
-      jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
-      pagebreak: { mode: ["css", "legacy"] },
-    }).from(wrapper).save()
-  } finally { wrapper.remove() }
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    return { width: image.naturalWidth || 320, height: image.naturalHeight || 240 }
+  } finally {
+    URL.revokeObjectURL(url)
+  }
 }
 
+async function exportPdf(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext, printWindow: Window) {
+  const contents = options.toc
+    ? `<nav class="tdoc-export-toc"><h1>Содержание</h1><ol>${docs.map((doc) =>
+        `<li><a href="#${docAnchor(doc.slug)}"><strong>${escapeHtml(doc.title)}</strong></a><ol>${[...doc.markdown.matchAll(/^#{1,3}\\s+(.+)$/gm)]
+          .map((match) => { const headingText = match[1].replace(/[#*_\`]/g, "").trim(); return `<li><a href="#${headingAnchor(doc.slug, headingText)}">${escapeHtml(headingText)}</a></li>` }).join("")}</ol></li>`).join("")}</ol></nav>`
+    : ""
+  const pages = await Promise.all(docs.map(async (doc, index) => {
+    const parsed = new DOMParser().parseFromString(await markdownHtml(doc, links), "text/html")
+    for (const image of [...parsed.querySelectorAll<HTMLImageElement>("img[src]")]) {
+      const source = image.getAttribute("src") ?? ""
+      try {
+        let response: Response | undefined
+        for (const candidate of resolveAssetCandidates(source, doc)) {
+          try {
+            const attempt = await fetch(candidate, { mode: "cors", credentials: "same-origin" })
+            if (attempt.ok) { response = attempt; break }
+          } catch {}
+        }
+        if (!response) throw new Error("Файл не найден: " + source)
+        const blob = await response.blob()
+        image.src = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(String(reader.result))
+          reader.onerror = () => reject(reader.error)
+          reader.readAsDataURL(blob)
+        })
+      } catch (error) {
+        console.warn("TDOC Export: изображение не будет включено в PDF", source, error)
+        image.replaceWith(parsed.createTextNode("[Изображение не загружено: " + (image.alt || source) + "]"))
+      }
+    }
+    return `<section class="tdoc-export-page ${index ? "tdoc-export-break" : ""}">
+      <h1 id="${docAnchor(doc.slug)}">${escapeHtml(doc.title)}</h1>${parsed.body.innerHTML}</section>`
+  }))
+  const css = `
+    @page{size:A4;margin:${theme.margins[0]}mm ${theme.margins[1]}mm ${theme.margins[2]}mm ${theme.margins[3]}mm}
+    *{box-sizing:border-box}
+    body{color:${theme.color};font-family:"${theme.font}",Arial,sans-serif;font-size:${theme.fontSize};line-height:1.5}
+    h1{font-size:${theme.headings.get(1)?.size ?? "20pt"};color:${theme.headings.get(1)?.color ?? "#26384A"}}
+    h2{font-size:${theme.headings.get(2)?.size ?? "16pt"};color:${theme.headings.get(2)?.color ?? "#365B78"}}
+    h3{font-size:${theme.headings.get(3)?.size ?? "13pt"}}
+    img{max-width:100%;height:auto;object-fit:contain}
+    table{border-collapse:collapse;width:100%}td,th{border:1px solid ${theme.tableBorder};padding:${theme.tablePadding}}th{background:${theme.tableHeader}}
+    pre{white-space:pre-wrap;background:#f3f3f3;padding:8px}blockquote{border-left:3px solid #aaa;margin-left:0;padding-left:12px}
+    .tdoc-export-break{break-before:page;page-break-before:always}.tdoc-export-toc{break-after:page;page-break-after:always}
+    a{color:inherit;text-decoration:underline}
+    tr,img,pre{break-inside:avoid}
+  `
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(makeFilename(docs,"pdf"))}</title><style>${css}</style></head><body>${contents}${pages.join("")}<script>
+    window.addEventListener("load", async () => {
+      await Promise.all(Array.from(document.images).map(img => img.decode().catch(() => undefined)));
+      setTimeout(() => window.print(), 250);
+    });
+  <\/script></body></html>`
+  printWindow.document.open()
+  printWindow.document.write(html)
+  printWindow.document.close()
+}
+
+function headingLevel(level: number) {
+  return [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3,
+    HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6][level - 1]
+}
+function mmToTwip(mm: number) { return Math.round(mm * 56.6929) }
+function ptToTwip(pt: number) { return Math.round(pt * 20) }
+function ptToHalfPoint(value: string) { return Math.round(parseFloat(value) * 2) || 22 }
+function makeFilename(docs: Doc[], extension: string) {
+  const base = docs.length === 1 ? docs[0].title : `TDOC-export-${docs.length}-documents`
+  return base.replace(/[\\/:*?"<>|]+/g, "-").slice(0, 100) + "." + extension
+}
 function downloadBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob)
-  const a = document.createElement("a"); a.href = url; a.download = name; a.click()
-  URL.revokeObjectURL(url)
+  const anchor = document.createElement("a")
+  anchor.href = url
+  anchor.download = name
+  anchor.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-function idFor(s: string) { return `tdoc-${btoa(unescape(encodeURIComponent(s))).replace(/[^a-z0-9]/gi,"").slice(0,32)}` }
-function escapeHtml(s: string) { return s.replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]!)) }
-function escapeAttr(s: string) { return escapeHtml(s) }
+function idFor(value: string) {
+  let hash = 2166136261
+  for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619)
+  return "tdoc-" + (hash >>> 0).toString(36)
+}
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!)
+}
+function escapeAttr(value: string) { return escapeHtml(value) }
