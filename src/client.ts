@@ -382,7 +382,7 @@ function renderTree(root: HTMLElement, docs: Doc[]) {
 }
 function updateFolderStates(root: Element) {
   const folders=[...root.querySelectorAll<HTMLElement>(".tdoc-export-folder")].reverse()
-  for(const folder of folders){ const children=folder.querySelector<HTMLElement>(":scope > .tdoc-export-children"); const boxes=children?[...children.querySelectorAll<HTMLInputElement>(":scope > .tdoc-export-tree-row input[data-slug],:scope > .tdoc-export-folder > .tdoc-export-tree-row input[data-folder]")]:[]; const parent=folder.querySelector<HTMLInputElement>(":scope > .tdoc-export-tree-row input[data-folder]"); if(!parent) continue; parent.checked=boxes.length>0&&boxes.every(box=>box.checked); parent.indeterminate=boxes.some(box=>box.checked||box.indeterminate)&&!parent.checked }
+  for(const folder of folders){ const children=folder.querySelector<HTMLElement>(":scope > .tdoc-export-children"); const boxes=children?[...children.querySelectorAll<HTMLInputElement>(":scope > .tdoc-export-tree-row input[data-slug],:scope > .tdoc-export-folder > .tdoc-export-tree-row input[data-folder]")]:[]; const parent=folder.querySelector<HTMLInputElement>(":scope > .tdoc-export-tree-row input[data-folder]"); if(!parent) continue; const ownIndex=Boolean(parent.dataset.indexSlug && parent.checked); parent.checked=boxes.length===0 ? ownIndex : boxes.every(box=>box.checked)&&(!parent.dataset.indexSlug||ownIndex); parent.indeterminate=boxes.some(box=>box.checked||box.indeterminate)&&!parent.checked }
 }
 function selectExplorerEntries(tree: HTMLElement, docs: Doc[], selector: string) {
   const explorer = document.querySelector(selector)
@@ -517,6 +517,7 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
   parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6").forEach(heading => {
     heading.id = headingAnchor(doc.slug, heading.textContent ?? "")
   })
+  parsed.querySelectorAll(".article-meta,.content-meta,.page-meta,.metadata,.publish-date,.modified-date,[data-page-metadata]").forEach(node => node.remove())
   parsed.body.querySelector("h1")?.setAttribute("data-tdoc-doc-anchor", docAnchor(doc.slug))
   parsed.querySelectorAll<HTMLElement>("span[data-tdoc-block]").forEach(marker => {
     const blockId = marker.dataset.tdocBlock ?? ""
@@ -618,7 +619,6 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
 
 async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, theme: Theme): Promise<any[]> {
   const parsed = new DOMParser().parseFromString(`<main>${html}</main>`, "text/html")
-  parsed.querySelectorAll(".article-meta,.content-meta,.page-meta,.metadata,.publish-date,.modified-date,[data-page-metadata]").forEach(node => node.remove())
   const main = parsed.querySelector("main")!
   const result: any[] = []
   for (const node of [...main.children]) {
