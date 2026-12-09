@@ -125,13 +125,13 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
       await copyAsset(path.join(pluginRoot, "../static/icon-dark.svg"), iconPathDark)
       if (cssPath) await copyAsset(path.join(pluginRoot, "../static/export.css"), cssPath)
       if (themePath) await copyAsset(path.join(pluginRoot, "../themes/export-theme.xml"), themePath)
-      // Publish content/media as a stable root-level asset directory. Markdown links
+      // Publish content/Media as a stable root-level asset directory. Markdown links
       // are authored from many nested folders, so keeping their original relative
       // paths is not reliable after Quartz rewrites page URLs.
-      const mediaSource = path.join(process.cwd(), "content", "media")
+      const mediaSource = path.join(process.cwd(), "content", "Media")
       try {
         await fs.access(mediaSource)
-        const mediaTarget = path.join(outputRoot, "media")
+        const mediaTarget = path.join(outputRoot, "Media")
         await fs.mkdir(mediaTarget, { recursive: true })
         await fs.cp(mediaSource, mediaTarget, { recursive: true, force: true })
         await collectFiles(mediaTarget, outputFiles)
