@@ -563,7 +563,7 @@ function resolveAssetUrl(source: string, doc: Doc): string {
   const pageUrl = new URL(doc.url, location.origin)
   const pathOnly = cleaned.split(/[?#]/, 1)[0].replace(/^\/+/, "")
   const normalized = pathOnly.replace(/^content\//i, "")
-  if (/^(media|files|static)\//i.test(normalized)) return siteAssetPath(normalized, doc)
+  if (/^(media|files|static)\//i.test(normalized)) return siteAssetPath(normalized.replace(/^media\//i, "Media/"), doc)
   return new URL(cleaned, pageUrl).href
 }
 
