@@ -88,16 +88,17 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
         if (!slug || slug.startsWith("tags/")) return []
 
         const frontmatter = data.frontmatter ?? {}
-        if (!options.includeDrafts && frontmatter.draft === true) return []
+        const isIndex = path.posix.basename(slug).toLowerCase() === "index"
+        const isDraft = frontmatter.draft === true
+        if (!options.includeDrafts && isDraft && !isIndex) return []
 
         const title = String(frontmatter.title ?? data.title ?? path.posix.basename(slug))
         const folder = path.posix.dirname(slug) === "." ? "" : path.posix.dirname(slug)
         const rawMarkdown = typeof file.value === "string" ? file.value : String(file.value ?? "")
-        const markdown = rawMarkdown.replace(/^\uFEFF?---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n/, "")
-        const isIndex = path.posix.basename(slug).toLowerCase() === "index"
+        const markdown = isDraft && isIndex && !options.includeDrafts ? "" : rawMarkdown.replace(/^\uFEFF?---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n/, "")
         const noteOrder = typeof frontmatter.noteOrder === "number" ? frontmatter.noteOrder : undefined
         const folderOrder = typeof frontmatter.folderOrder === "number" ? frontmatter.folderOrder : undefined
-        return [{ slug, title, folder, markdown, url: sitePath(baseUrl, slug), isIndex, noteOrder, folderOrder }]
+        return [{ slug, title, folder, markdown, url: sitePath(baseUrl, slug), isIndex, isDraft, noteOrder, folderOrder }]
       }).sort((a, b) => a.slug.localeCompare(b.slug, "ru"))
 
       const manifest: ExportManifest = {
