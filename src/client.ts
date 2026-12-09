@@ -498,7 +498,8 @@ function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   return new URL(sitePath + (heading ? "#" + (heading.startsWith("^") ? heading.slice(1) : headingKey(heading)) : ""), new URL(doc.url, location.origin)).href
 }
 async function markdownHtml(doc: Doc, links: LinkContext) {
-  let source = doc.markdown.replace(/!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
+  const withBlockMarkers = doc.markdown.replace(/^\\^([A-Za-z0-9_-]+)\\s*$/gm, (_all, blockId: string) => `<span data-tdoc-block="${blockId}"></span>`)
+  let source = withBlockMarkers.replace(/!\\[\\[([^\\]|]+)(?:\\|([^\\]]+))?\\]\\]/g,
     (_all, target: string, alt?: string) => "![" + (alt ?? target.trim()) + "](" + resolveAssetUrl(target.trim(), doc) + ")")
   source = source.replace(/(?<!!)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_all, target: string, alias?: string) => {
     const href = resolveWikiTarget(target, doc, links)
