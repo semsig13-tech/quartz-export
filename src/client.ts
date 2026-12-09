@@ -25,7 +25,7 @@ declare global {
   }
 }
 
-type Doc = { slug: string; title: string; folder: string; markdown: string; url: string }
+type Doc = { slug: string; title: string; folder: string; markdown: string; url: string; isIndex?: boolean; noteOrder?: number; folderOrder?: number }
 type LinkContext = { selectedSlugs: Set<string>; bySlug: Map<string, Doc> }
 type Manifest = { version: 1; generatedAt: string; siteBaseUrl: string; documents: Doc[] }
 type ExportOptions = { images: boolean; toc: boolean }
@@ -163,7 +163,7 @@ function injectStyles() {
     .tdoc-export-file-label{font-family:var(--bodyFont);font-weight:400;color:var(--dark);opacity:.75;line-height:1.5rem}
     .tdoc-export-file-label:hover{opacity:1;color:var(--tertiary)}
     .tdoc-export-folder-icon{margin-right:5px;color:var(--secondary);font-size:.95rem}
-    .tdoc-export-tree-row input[type=checkbox]{flex:0 0 16px}
+    .tdoc-export-tree-row input[type=checkbox]{flex:0 0 16px;order:-1}
     .tdoc-export-tree-row label{display:flex;align-items:center;gap:.45rem;min-width:0;cursor:pointer}
     .tdoc-export-disclosure{width:18px;height:22px;flex:0 0 18px;border:0;background:transparent;
       color:var(--secondary);padding:0;font-size:1.05rem;cursor:pointer}
@@ -305,8 +305,8 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
       return
     }
     if (action !== "export") return
-    const selectedSlugs = new Set([...tree.querySelectorAll<HTMLInputElement>("input[data-slug]:checked")]
-      .map((box) => box.dataset.slug!))
+    const selectedSlugs = new Set([...tree.querySelectorAll<HTMLInputElement>("input[data-slug]:checked")].map((box) => box.dataset.slug!))
+    tree.querySelectorAll<HTMLInputElement>("input[data-folder]:checked[data-index-slug]").forEach(box => selectedSlugs.add(box.dataset.indexSlug!))
     const selected = manifest.documents.filter((doc) => selectedSlugs.has(doc.slug))
     if (!selected.length) { setStatus("Выберите хотя бы один документ."); return }
     button.disabled = true
@@ -343,63 +343,47 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
 }
 
 function renderTree(root: HTMLElement, docs: Doc[]) {
-  type TreeNode = { name: string; path: string; folders: Map<string, TreeNode>; docs: Doc[] }
+  type TreeNode = { name: string; path: string; folders: Map<string, TreeNode>; docs: Doc[]; indexDoc?: Doc; folderOrder?: number }
   const rootNode: TreeNode = { name: "", path: "", folders: new Map(), docs: [] }
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })
   for (const doc of docs) {
     const parts = doc.slug.split("/").filter(Boolean)
+    const isIndex = doc.isIndex ?? parts.at(-1)?.toLowerCase() === "index"
     let node = rootNode
     for (const part of parts.slice(0, -1)) {
       const nextPath = node.path ? node.path + "/" + part : part
       if (!node.folders.has(part)) node.folders.set(part, { name: part, path: nextPath, folders: new Map(), docs: [] })
       node = node.folders.get(part)!
     }
-    node.docs.push(doc)
+    if (isIndex) { if (node !== rootNode) { node.indexDoc = doc; node.folderOrder = doc.folderOrder } }
+    else node.docs.push(doc)
+  }
+  const compare = (a: {isFolder:boolean;name:string;order?:number}, b: {isFolder:boolean;name:string;order?:number}) => {
+    if (a.isFolder !== b.isFolder) return a.isFolder ? 1 : -1
+    const ah = typeof a.order === "number" && Number.isFinite(a.order), bh = typeof b.order === "number" && Number.isFinite(b.order)
+    if (ah && !bh) return -1; if (!ah && bh) return 1
+    if (ah && bh && a.order !== b.order) return a.order! - b.order!
+    return collator.compare(a.name, b.name)
   }
   const renderNode = (node: TreeNode): string => {
-    // Match quartz-community/explorer default ordering: folders first,
-    // then titles in natural (numeric), case-insensitive locale order.
-    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })
-    const folders = [...node.folders.values()].sort((a,b)=>collator.compare(a.name,b.name))
-    const files = [...node.docs].sort((a,b)=>collator.compare(a.title,b.title))
-    return [...folders.map(folder => {
-      const id=idFor("folder:"+folder.path)
-      return `<div class="tdoc-export-folder" data-folder-node="${escapeAttr(folder.path)}">
-        <div class="tdoc-export-tree-row"><button class="tdoc-export-disclosure" type="button" aria-label="Свернуть папку" aria-expanded="true">⌄</button>
-          <input type="checkbox" data-folder="${escapeAttr(folder.path)}" id="${id}"><label for="${id}" class="tdoc-export-folder-label"><span class="tdoc-export-folder-icon">▾</span>${escapeHtml(folder.name)}</label></div>
-        <div class="tdoc-export-children">${renderNode(folder)}</div></div>`
-    }), ...files.map(doc=>{
-      const id=idFor(doc.slug)
-      return `<div class="tdoc-export-tree-row tdoc-export-file-row"><span class="tdoc-export-file-spacer"></span>
-        <input type="checkbox" data-slug="${escapeAttr(doc.slug)}" id="${id}"><label for="${id}" class="tdoc-export-file-label"><span class="tdoc-export-file-icon">▤</span>${escapeHtml(doc.title)}</label></div>`
-    })].join("")
+    const folders = [...node.folders.values()].sort((a,b)=>compare({isFolder:true,name:a.indexDoc && a.indexDoc.title.toLowerCase()!=="index"?a.indexDoc.title:a.name,order:a.folderOrder},{isFolder:true,name:b.indexDoc && b.indexDoc.title.toLowerCase()!=="index"?b.indexDoc.title:b.name,order:b.folderOrder}))
+    const files = [...node.docs].sort((a,b)=>compare({isFolder:false,name:a.title,order:a.noteOrder},{isFolder:false,name:b.title,order:b.noteOrder}))
+    const fileHtml = files.map(doc => { const id=idFor(doc.slug); return '<div class="tdoc-export-tree-row tdoc-export-file-row"><input type="checkbox" data-slug="' + escapeAttr(doc.slug) + '" id="' + id + '"><label for="' + id + '" class="tdoc-export-file-label">' + escapeHtml(doc.title) + '</label></div>' }).join("")
+    const folderHtml = folders.map(folder => {
+      const id=idFor("folder:"+folder.path), title=folder.indexDoc && folder.indexDoc.title.toLowerCase()!=="index" ? folder.indexDoc.title : folder.name, indexSlug=folder.indexDoc?.slug ?? ""
+      return '<div class="tdoc-export-folder" data-folder-node="' + escapeAttr(folder.path) + '"><div class="tdoc-export-tree-row"><input type="checkbox" data-folder="' + escapeAttr(folder.path) + '" ' + (indexSlug ? 'data-index-slug="' + escapeAttr(indexSlug) + '"' : "") + ' id="' + id + '"><button class="tdoc-export-disclosure" type="button" aria-label="Свернуть папку" aria-expanded="true">⌄</button><label for="' + id + '" class="tdoc-export-folder-label">' + escapeHtml(title) + '</label></div><div class="tdoc-export-children">' + renderNode(folder) + '</div></div>'
+    }).join("")
+    return fileHtml + folderHtml
   }
   root.innerHTML=renderNode(rootNode)
-  root.querySelectorAll<HTMLButtonElement>(".tdoc-export-disclosure").forEach(button=>button.addEventListener("click",()=>{
-    const folder=button.closest<HTMLElement>(".tdoc-export-folder")!
-    const children=folder.querySelector<HTMLElement>(":scope > .tdoc-export-children")!
-    const expanded=button.getAttribute("aria-expanded")==="true"
-    button.setAttribute("aria-expanded",String(!expanded));button.textContent=expanded?"›":"⌄"
-    children.hidden=expanded
-  }))
-  root.querySelectorAll<HTMLInputElement>("input[data-folder]").forEach(box=>box.addEventListener("change",()=>{
-    const folder=box.closest<HTMLElement>(".tdoc-export-folder")!
-    folder.querySelectorAll<HTMLInputElement>("input[data-slug],input[data-folder]").forEach(child=>{child.checked=box.checked;child.indeterminate=false})
-    updateFolderStates(root)
-  }))
+  root.querySelectorAll<HTMLButtonElement>(".tdoc-export-disclosure").forEach(button=>button.addEventListener("click",()=>{ const folder=button.closest<HTMLElement>(".tdoc-export-folder")!; const children=folder.querySelector<HTMLElement>(":scope > .tdoc-export-children")!; const expanded=button.getAttribute("aria-expanded")==="true"; button.setAttribute("aria-expanded",String(!expanded)); button.textContent=expanded?"›":"⌄"; children.hidden=expanded }))
+  root.querySelectorAll<HTMLInputElement>("input[data-folder]").forEach(box=>box.addEventListener("change",()=>{ const folder=box.closest<HTMLElement>(".tdoc-export-folder")!; folder.querySelectorAll<HTMLInputElement>("input[data-slug],input[data-folder]").forEach(child=>{child.checked=box.checked;child.indeterminate=false}); updateFolderStates(root) }))
   root.querySelectorAll<HTMLInputElement>("input[data-slug]").forEach(box=>box.addEventListener("change",()=>updateFolderStates(root)))
 }
 function updateFolderStates(root: Element) {
   const folders=[...root.querySelectorAll<HTMLElement>(".tdoc-export-folder")].reverse()
-  for(const folder of folders){
-    const children=folder.querySelector<HTMLElement>(":scope > .tdoc-export-children")
-    const boxes=children?[...children.querySelectorAll<HTMLInputElement>(":scope > .tdoc-export-tree-row input[data-slug],:scope > .tdoc-export-folder > .tdoc-export-tree-row input[data-folder]")]:[]
-    const parent=folder.querySelector<HTMLInputElement>(":scope > .tdoc-export-tree-row input[data-folder]")
-    if(!parent) continue
-    parent.checked=boxes.length>0&&boxes.every(box=>box.checked)
-    parent.indeterminate=boxes.some(box=>box.checked||box.indeterminate)&&!parent.checked
-  }
+  for(const folder of folders){ const children=folder.querySelector<HTMLElement>(":scope > .tdoc-export-children"); const boxes=children?[...children.querySelectorAll<HTMLInputElement>(":scope > .tdoc-export-tree-row input[data-slug],:scope > .tdoc-export-folder > .tdoc-export-tree-row input[data-folder]")]:[]; const parent=folder.querySelector<HTMLInputElement>(":scope > .tdoc-export-tree-row input[data-folder]"); if(!parent) continue; parent.checked=boxes.length>0&&boxes.every(box=>box.checked); parent.indeterminate=boxes.some(box=>box.checked||box.indeterminate)&&!parent.checked }
 }
-
 function selectExplorerEntries(tree: HTMLElement, docs: Doc[], selector: string) {
   const explorer = document.querySelector(selector)
   if (!explorer) return
@@ -634,6 +618,7 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
 
 async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, theme: Theme): Promise<any[]> {
   const parsed = new DOMParser().parseFromString(`<main>${html}</main>`, "text/html")
+  parsed.querySelectorAll(".article-meta,.content-meta,.page-meta,.metadata,.publish-date,.modified-date,[data-page-metadata]").forEach(node => node.remove())
   const main = parsed.querySelector("main")!
   const result: any[] = []
   for (const node of [...main.children]) {
