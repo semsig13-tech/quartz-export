@@ -5,6 +5,9 @@ export interface ExportDocument {
   markdown: string
   /** Site-relative URL, including the Quartz baseUrl prefix. */
   url: string
+  isIndex?: boolean
+  noteOrder?: number
+  folderOrder?: number
 }
 
 export interface ExportManifest {
