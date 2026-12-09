@@ -580,7 +580,7 @@ function resolveAssetCandidates(source: string, doc: Doc): string[] {
   const normalized = pathOnly.replace(/^content\//i, "")
   const candidates: string[] = [resolveAssetUrl(cleaned, doc)]
   if (/^(media|files|static)\//i.test(normalized)) {
-    candidates.push(siteAssetPath(normalized.replace(/^media\\//i, "Media/"), doc))
+    candidates.push(siteAssetPath(normalized.replace(/^media\//i, "Media/"), doc))
   } else {
     // Preserve all path segments from the Markdown/Obsidian target.
     const attachmentPath = normalized.includes("/") ? normalized : normalized
