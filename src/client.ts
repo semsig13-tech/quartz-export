@@ -507,7 +507,8 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
   })
   source = source.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_all, label: string, rawHref: string) => {
     const href = rawHref.trim()
-    if (/^#\\^/.test(href)) return "[" + label + "](#" + blockAnchor(doc.slug, decodeURIComponent(href.slice(2))) + ")"\n     if (/^#/.test(href)) return "[" + label + "](#" + headingAnchor(doc.slug, decodeURIComponent(href.slice(1))) + ")"
+    if (/^#\^/.test(href)) return "[" + label + "](#" + blockAnchor(doc.slug, decodeURIComponent(href.slice(2))) + ")"
+    if (/^#/.test(href)) return "[" + label + "](#" + headingAnchor(doc.slug, decodeURIComponent(href.slice(1))) + ")
     if (/^(https?:|mailto:|tel:)/i.test(href) || /\.(?:png|jpe?g|gif|svg|webp|pdf|zip)(?:[?#]|$)/i.test(href)) return _all
     if (/\.md(?:#|$)/i.test(href) || (!/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith("/"))) {
       const [path, fragment] = href.split("#", 2)
