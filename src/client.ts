@@ -767,18 +767,17 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean): Prom
 
 function latexToWordMath(source: string): string {
   const greek: Record<string,string> = { alpha:"α", beta:"β", gamma:"γ", delta:"δ", epsilon:"ε", theta:"θ", lambda:"λ", mu:"μ", pi:"π", rho:"ρ", sigma:"σ", phi:"φ", omega:"ω", Gamma:"Γ", Delta:"Δ", Theta:"Θ", Lambda:"Λ", Pi:"Π", Sigma:"Σ", Phi:"Φ", Omega:"Ω" }
-  const symbols: Record<string,string> = { cdot:"·", times:"×", div:"÷", pm:"±", mp:"∓", leq:"≤", geq:"≥", neq:"≠", approx:"≈", infty:"∞", to:"→", rightarrow:"→", leftarrow:"←", degree:"°", sqrt:"√", sum:"∑", int:"∫" }
-  let value = source.replace(/\\(left|right|mathrm|mathbf|text|operatorname)\\b/g, "")
-  value = value.replace(/\\([A-Za-z]+)/g, (all, name: string) => greek[name] ?? symbols[name] ?? name)
-  value = value.replace(/\\frac\\{([^{}]+)\\}\\{([^{}]+)\\}/g, "$1⁄$2")
-  value = value.replace(/\\sqrt\\{([^{}]+)\\}/g, "√($1)")
+  const symbols: Record<string,string> = { cdot:"·", times:"×", div:"÷", pm:"±", mp:"∓", leq:"≤", geq:"≥", neq:"≠", approx:"≈", infty:"∞", to:"→", rightarrow:"→", leftarrow:"←", degree:"°", sum:"∑", int:"∫" }
+  let value = source.replace(/\\(left|right|mathrm|mathbf|text|operatorname)\b/g, "")
+  value = value.replace(/\\([A-Za-z]+)/g, (_all, name: string) => greek[name] ?? symbols[name] ?? name)
+  value = value.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "$1⁄$2")
+  value = value.replace(/\\sqrt\{([^{}]+)\}/g, "√($1)")
   const sub: Record<string,string> = { "0":"₀","1":"₁","2":"₂","3":"₃","4":"₄","5":"₅","6":"₆","7":"₇","8":"₈","9":"₉","+":"₊","-":"₋","i":"ᵢ","n":"ₙ","p":"ₚ","t":"ₜ","a":"ₐ","e":"ₑ","k":"ₖ","m":"ₘ" }
   const sup: Record<string,string> = { "0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹","+":"⁺","-":"⁻","n":"ⁿ","i":"ⁱ" }
-  value = value.replace(/_\\{([^{}]+)\\}|_([A-Za-z0-9+-])/g, (_m, group: string, single: string) => [...(group ?? single)].map(ch => sub[ch] ?? ch).join(""))
-  value = value.replace(/\\^\\{([^{}]+)\\}|\\^([A-Za-z0-9+-])/g, (_m, group: string, single: string) => [...(group ?? single)].map(ch => sup[ch] ?? ch).join(""))
+  value = value.replace(/_\{([^{}]+)\}|_([A-Za-z0-9+-])/g, (_m, group: string, single: string) => [...(group ?? single)].map(ch => sub[ch] ?? ch).join(""))
+  value = value.replace(/\^\{([^{}]+)\}|\^([A-Za-z0-9+-])/g, (_m, group: string, single: string) => [...(group ?? single)].map(ch => sup[ch] ?? ch).join(""))
   return value.replace(/[{}]/g, "").replace(/\\,/g, " ").trim()
 }
-
 async function imageDimensions(bytes: Uint8Array, mime: string): Promise<{ width: number; height: number }> {
   const blob = new Blob([bytes.slice().buffer as ArrayBuffer], { type: mime })
   const url = URL.createObjectURL(blob)
