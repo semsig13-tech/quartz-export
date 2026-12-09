@@ -6,6 +6,7 @@ export interface ExportDocument {
   /** Site-relative URL, including the Quartz baseUrl prefix. */
   url: string
   isIndex?: boolean
+  isDraft?: boolean
   noteOrder?: number
   folderOrder?: number
 }
