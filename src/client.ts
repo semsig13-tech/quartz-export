@@ -481,7 +481,7 @@ function headingKey(value: string) {
   return value.trim().toLocaleLowerCase().replace(/[*_~]/g, "").replace(/[^\p{L}\p{N}\s-]/gu, "").replace(/\s+/g, "-")
 }
 function headingAnchor(slug: string, heading: string) { return docAnchor(slug) + "-h-" + idFor(headingKey(heading)) }
-function blockAnchor(slug: string, blockId: string) { return docAnchor(slug) + "-b-" + idFor(blockId.replace(/^\\^/, "")) }
+function blockAnchor(slug: string, blockId: string) { return docAnchor(slug) + "-b-" + idFor(blockId.replace(/^\^/, "")) }
 function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   const [rawPath, rawHeading] = target.split("#", 2)
   const path = rawPath.trim() || doc.slug
@@ -507,7 +507,7 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
   })
   source = source.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_all, label: string, rawHref: string) => {
     const href = rawHref.trim()
-    if (/^#/.test(href)) return "[" + label + "](#" + headingAnchor(doc.slug, decodeURIComponent(href.slice(1))) + ")"
+    if (/^#\\^/.test(href)) return "[" + label + "](#" + blockAnchor(doc.slug, decodeURIComponent(href.slice(2))) + ")"\n     if (/^#/.test(href)) return "[" + label + "](#" + headingAnchor(doc.slug, decodeURIComponent(href.slice(1))) + ")"
     if (/^(https?:|mailto:|tel:)/i.test(href) || /\.(?:png|jpe?g|gif|svg|webp|pdf|zip)(?:[?#]|$)/i.test(href)) return _all
     if (/\.md(?:#|$)/i.test(href) || (!/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith("/"))) {
       const [path, fragment] = href.split("#", 2)
@@ -530,7 +530,13 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
   parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6").forEach(heading => {
     heading.id = headingAnchor(doc.slug, heading.textContent ?? "")
   })
-  parsed.body.querySelector("h1")?.setAttribute("data-tdoc-doc-anchor", docAnchor(doc.slug))\n  parsed.querySelectorAll<HTMLElement>("span[data-tdoc-block]").forEach(marker => {\n    const blockId = marker.dataset.tdocBlock ?? ""\n    const target = marker.previousElementSibling as HTMLElement | null\n    if (target && blockId) target.id = blockAnchor(doc.slug, blockId)\n    marker.remove()\n  })
+  parsed.body.querySelector("h1")?.setAttribute("data-tdoc-doc-anchor", docAnchor(doc.slug))
+  parsed.querySelectorAll<HTMLElement>("span[data-tdoc-block]").forEach(marker => {
+    const blockId = marker.dataset.tdocBlock ?? ""
+    const target = marker.previousElementSibling as HTMLElement | null
+    if (target && blockId) target.id = blockAnchor(doc.slug, blockId)
+    marker.remove()
+  })
   html = parsed.body.innerHTML
   math.forEach((item, index) => {
     const rendered = katex.renderToString(item.latex, { displayMode: item.display, throwOnError: false, strict: "ignore" })
