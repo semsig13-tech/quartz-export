@@ -25,7 +25,7 @@ declare global {
   }
 }
 
-type Doc = { slug: string; title: string; folder: string; markdown: string; url: string; isIndex?: boolean; noteOrder?: number; folderOrder?: number }
+type Doc = { slug: string; title: string; folder: string; markdown: string; url: string; isIndex?: boolean; isDraft?: boolean; noteOrder?: number; folderOrder?: number }
 type LinkContext = { selectedSlugs: Set<string>; bySlug: Map<string, Doc> }
 type Manifest = { version: 1; generatedAt: string; siteBaseUrl: string; documents: Doc[] }
 type ExportOptions = { images: boolean; toc: boolean }
@@ -370,7 +370,7 @@ function renderTree(root: HTMLElement, docs: Doc[]) {
     const files = [...node.docs].sort((a,b)=>compare({isFolder:false,name:a.title,order:a.noteOrder},{isFolder:false,name:b.title,order:b.noteOrder}))
     const fileHtml = files.map(doc => { const id=idFor(doc.slug); return '<div class="tdoc-export-tree-row tdoc-export-file-row"><input type="checkbox" data-slug="' + escapeAttr(doc.slug) + '" id="' + id + '"><label for="' + id + '" class="tdoc-export-file-label">' + escapeHtml(doc.title) + '</label></div>' }).join("")
     const folderHtml = folders.map(folder => {
-      const id=idFor("folder:"+folder.path), title=folder.indexDoc && folder.indexDoc.title.toLowerCase()!=="index" ? folder.indexDoc.title : folder.name, indexSlug=folder.indexDoc?.slug ?? ""
+      const id=idFor("folder:"+folder.path), title=folder.indexDoc && folder.indexDoc.title.toLowerCase()!=="index" ? folder.indexDoc.title : folder.name, indexSlug=folder.indexDoc && !folder.indexDoc.isDraft ? folder.indexDoc.slug : ""
       return '<div class="tdoc-export-folder" data-folder-node="' + escapeAttr(folder.path) + '"><div class="tdoc-export-tree-row"><input type="checkbox" data-folder="' + escapeAttr(folder.path) + '" ' + (indexSlug ? 'data-index-slug="' + escapeAttr(indexSlug) + '"' : "") + ' id="' + id + '"><button class="tdoc-export-disclosure" type="button" aria-label="Свернуть папку" aria-expanded="true">⌄</button><label for="' + id + '" class="tdoc-export-folder-label">' + escapeHtml(title) + '</label></div><div class="tdoc-export-children">' + renderNode(folder) + '</div></div>'
     }).join("")
     return fileHtml + folderHtml
