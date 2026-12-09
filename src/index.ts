@@ -92,8 +92,12 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
 
         const title = String(frontmatter.title ?? data.title ?? path.posix.basename(slug))
         const folder = path.posix.dirname(slug) === "." ? "" : path.posix.dirname(slug)
-        const markdown = typeof file.value === "string" ? file.value : String(file.value ?? "")
-        return [{ slug, title, folder, markdown, url: sitePath(baseUrl, slug) }]
+        const rawMarkdown = typeof file.value === "string" ? file.value : String(file.value ?? "")
+        const markdown = rawMarkdown.replace(/^\\uFEFF?---\\s*\\r?\\n[\\s\\S]*?\\r?\\n---\\s*\\r?\\n/, "")
+        const isIndex = path.posix.basename(slug).toLowerCase() === "index"
+        const noteOrder = typeof frontmatter.noteOrder === "number" ? frontmatter.noteOrder : undefined
+        const folderOrder = typeof frontmatter.folderOrder === "number" ? frontmatter.folderOrder : undefined
+        return [{ slug, title, folder, markdown, url: sitePath(baseUrl, slug), isIndex, noteOrder, folderOrder }]
       }).sort((a, b) => a.slug.localeCompare(b.slug, "ru"))
 
       const manifest: ExportManifest = {
