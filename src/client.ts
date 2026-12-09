@@ -648,7 +648,10 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
     } else if (tag === "p" || tag === "blockquote" || tag === "pre") {
       const runs = await inlineRuns(node, doc, includeImages)
       result.push(new Paragraph({
-        children: runs.length ? runs : [new TextRun(node.textContent ?? "")],
+        children: [
+          ...(node.id ? [new Bookmark({ id: node.id, children: [new TextRun("")] })] : []),
+          ...(runs.length ? runs : [new TextRun(node.textContent ?? "")]),
+        ],
         indent: tag === "blockquote" ? { left: 500 } : undefined,
         spacing: { after: 120 },
       }))
