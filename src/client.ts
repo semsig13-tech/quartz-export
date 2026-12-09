@@ -5,6 +5,7 @@ import {
   ExternalHyperlink, InternalHyperlink, Bookmark,
 } from "docx"
 import katex from "katex"
+import { Math as DocxMath, MathRun } from "docx/math"
 import html2canvas from "html2canvas"
 
 declare global {
@@ -480,6 +481,7 @@ function headingKey(value: string) {
   return value.trim().toLocaleLowerCase().replace(/[*_~]/g, "").replace(/[^\p{L}\p{N}\s-]/gu, "").replace(/\s+/g, "-")
 }
 function headingAnchor(slug: string, heading: string) { return docAnchor(slug) + "-h-" + idFor(headingKey(heading)) }
+function blockAnchor(slug: string, blockId: string) { return docAnchor(slug) + "-b-" + idFor(blockId.replace(/^\\^/, "")) }
 function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   const [rawPath, rawHeading] = target.split("#", 2)
   const path = rawPath.trim() || doc.slug
@@ -488,12 +490,12 @@ function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   const resolved = candidates.map(candidate => links.bySlug.get(candidate)).find(Boolean)
   const heading = rawHeading?.trim()
   if (resolved) {
-    const anchor = heading ? headingAnchor(resolved.slug, heading) : docAnchor(resolved.slug)
+    const anchor = heading ? (heading.startsWith("^") ? blockAnchor(resolved.slug, heading) : headingAnchor(resolved.slug, heading)) : docAnchor(resolved.slug)
     if (links.selectedSlugs.has(normalizeSlug(resolved.slug))) return "#" + anchor
-    return new URL(resolved.url, location.origin).href + (heading ? "#" + headingKey(heading) : "")
+    return new URL(resolved.url, location.origin).href + (heading ? "#" + (heading.startsWith("^") ? heading.slice(1) : headingKey(heading)) : "")
   }
   const sitePath = path.replace(/\.md$/i, "")
-  return new URL(sitePath + (heading ? "#" + headingKey(heading) : ""), new URL(doc.url, location.origin)).href
+  return new URL(sitePath + (heading ? "#" + (heading.startsWith("^") ? heading.slice(1) : headingKey(heading)) : ""), new URL(doc.url, location.origin)).href
 }
 async function markdownHtml(doc: Doc, links: LinkContext) {
   let source = doc.markdown.replace(/!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
@@ -528,7 +530,7 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
   parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6").forEach(heading => {
     heading.id = headingAnchor(doc.slug, heading.textContent ?? "")
   })
-  parsed.body.querySelector("h1")?.setAttribute("data-tdoc-doc-anchor", docAnchor(doc.slug))
+  parsed.body.querySelector("h1")?.setAttribute("data-tdoc-doc-anchor", docAnchor(doc.slug))\n  parsed.querySelectorAll<HTMLElement>("span[data-tdoc-block]").forEach(marker => {\n    const blockId = marker.dataset.tdocBlock ?? ""\n    const target = marker.previousElementSibling as HTMLElement | null\n    if (target && blockId) target.id = blockAnchor(doc.slug, blockId)\n    marker.remove()\n  })
   html = parsed.body.innerHTML
   math.forEach((item, index) => {
     const rendered = katex.renderToString(item.latex, { displayMode: item.display, throwOnError: false, strict: "ignore" })
@@ -572,7 +574,7 @@ function resolveAssetCandidates(source: string, doc: Doc): string[] {
   } else {
     // Preserve all path segments from the Markdown/Obsidian target.
     const attachmentPath = normalized.includes("/") ? normalized : normalized
-    candidates.push(siteAssetPath("media/" + attachmentPath, doc))
+    candidates.push(siteAssetPath("Media/" + attachmentPath, doc))
   }
   return [...new Set(candidates)]
 }
@@ -649,17 +651,24 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
       }
     } else if (tag === "table") {
       const rows: TableRow[] = []
-      for (const tr of [...node.querySelectorAll("tr")]) {
+      const tableRows = [...node.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr")]
+      const columnCount = Math.max(1, ...tableRows.map(tr => [...tr.children].reduce((sum, cell) => sum + Math.max(1, Number((cell as HTMLTableCellElement).colSpan || 1)), 0)))
+      const columnWidth = 100 / columnCount
+      for (const tr of tableRows) {
         const cells: TableCell[] = []
-        for (const cell of [...tr.querySelectorAll("th,td")]) {
+        for (const cell of [...tr.children].filter((el): el is HTMLTableCellElement => /^(TH|TD)$/.test(el.tagName))) {
           const runs = await inlineRuns(cell, doc, includeImages)
+          const span = Math.max(1, cell.colSpan || 1)
           cells.push(new TableCell({
-            children: [new Paragraph({ children: runs.length ? runs : [new TextRun(cell.textContent ?? "")] })],
+            children: [new Paragraph({ children: runs.length ? runs : [new TextRun(cell.textContent ?? "")], spacing: { before: 0, after: 40 } })],
             shading: cell.tagName.toLowerCase() === "th" ? { fill: theme.tableHeader.replace("#", "") } : undefined,
-            width: { size: 100 / Math.max(1, tr.children.length), type: WidthType.PERCENTAGE },
+            columnSpan: span > 1 ? span : undefined,
+            width: { size: columnWidth * span, type: WidthType.PERCENTAGE },
+            margins: { top: 80, bottom: 80, left: 90, right: 90 },
+            verticalAlign: "center",
           }))
         }
-        rows.push(new TableRow({ children: cells }))
+        rows.push(new TableRow({ children: cells, cantSplit: true }))
       }
       if (rows.length) result.push(new Table({
         rows,
@@ -683,17 +692,10 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean): Prom
     if (!(current instanceof Element)) return
     const tag = current.tagName.toLowerCase()
     if (current.classList.contains("katex")) {
-      try {
-        const holder = document.createElement("div")
-        holder.style.cssText = "position:fixed;left:-10000px;top:0;background:#fff;color:#000;padding:5px;font-size:18px"
-        holder.innerHTML = current.outerHTML
-        document.body.append(holder)
-        const canvas = await html2canvas(holder, { backgroundColor: "#ffffff", scale: 2 })
-        holder.remove()
-        const bytes = new Uint8Array(await (await fetch(canvas.toDataURL("image/png"))).arrayBuffer())
-        const factor = Math.min(1, 520 / canvas.width)
-        runs.push(new ImageRun({ type: "png", data: bytes, transformation: { width: Math.max(1, canvas.width * factor), height: Math.max(1, canvas.height * factor) } }))
-      } catch { runs.push(new TextRun({ text: current.textContent ?? "" })) }
+      const annotation = current.querySelector('annotation[encoding="application/x-tex"]')
+      const latex = annotation?.textContent?.trim() || current.textContent?.trim() || ""
+      const mathText = latexToWordMath(latex)
+      if (mathText) runs.push(new DocxMath({ children: [new MathRun(mathText)] }))
       return
     }
     if (tag === "a") {
@@ -753,6 +755,20 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean): Prom
   }
   for (const child of [...node.childNodes]) await visit(child)
   return runs
+}
+
+function latexToWordMath(source: string): string {
+  const greek: Record<string,string> = { alpha:"α", beta:"β", gamma:"γ", delta:"δ", epsilon:"ε", theta:"θ", lambda:"λ", mu:"μ", pi:"π", rho:"ρ", sigma:"σ", phi:"φ", omega:"ω", Gamma:"Γ", Delta:"Δ", Theta:"Θ", Lambda:"Λ", Pi:"Π", Sigma:"Σ", Phi:"Φ", Omega:"Ω" }
+  const symbols: Record<string,string> = { cdot:"·", times:"×", div:"÷", pm:"±", mp:"∓", leq:"≤", geq:"≥", neq:"≠", approx:"≈", infty:"∞", to:"→", rightarrow:"→", leftarrow:"←", degree:"°", sqrt:"√", sum:"∑", int:"∫" }
+  let value = source.replace(/\\(left|right|mathrm|mathbf|text|operatorname)\\b/g, "")
+  value = value.replace(/\\([A-Za-z]+)/g, (all, name: string) => greek[name] ?? symbols[name] ?? name)
+  value = value.replace(/\\frac\\{([^{}]+)\\}\\{([^{}]+)\\}/g, "$1⁄$2")
+  value = value.replace(/\\sqrt\\{([^{}]+)\\}/g, "√($1)")
+  const sub: Record<string,string> = { "0":"₀","1":"₁","2":"₂","3":"₃","4":"₄","5":"₅","6":"₆","7":"₇","8":"₈","9":"₉","+":"₊","-":"₋","i":"ᵢ","n":"ₙ","p":"ₚ","t":"ₜ","a":"ₐ","e":"ₑ","k":"ₖ","m":"ₘ" }
+  const sup: Record<string,string> = { "0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹","+":"⁺","-":"⁻","n":"ⁿ","i":"ⁱ" }
+  value = value.replace(/_\\{([^{}]+)\\}|_([A-Za-z0-9+-])/g, (_m, group: string, single: string) => [...(group ?? single)].map(ch => sub[ch] ?? ch).join(""))
+  value = value.replace(/\\^\\{([^{}]+)\\}|\\^([A-Za-z0-9+-])/g, (_m, group: string, single: string) => [...(group ?? single)].map(ch => sup[ch] ?? ch).join(""))
+  return value.replace(/[{}]/g, "").replace(/\\,/g, " ").trim()
 }
 
 async function imageDimensions(bytes: Uint8Array, mime: string): Promise<{ width: number; height: number }> {
