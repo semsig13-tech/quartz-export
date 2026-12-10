@@ -2,7 +2,7 @@ import { marked } from "marked"
 import {
   Document, Packer, Paragraph, TextRun, HeadingLevel,
   ImageRun, Table, TableRow, TableCell, WidthType, BorderStyle, TableOfContents,
-  ExternalHyperlink, InternalHyperlink, Bookmark,
+  ExternalHyperlink, InternalHyperlink, BookmarkStart, BookmarkEnd,
 } from "docx"
 import katex from "katex"
 import { Math as DocxMath, MathRun, MathFraction, MathRadical } from "docx/math"
@@ -41,6 +41,18 @@ type Theme = {
 }
 
 let manifestBasePath = ""
+
+// docx's Bookmark wrapper has historically allocated its numeric w:id per instance,
+// which can make every bookmark pair collide. Allocate ids across the whole DOCX.
+let nextBookmarkNumericId = 0
+function uniqueBookmark(options: { id: string; children: any[] }): any {
+  const numericId = ++nextBookmarkNumericId
+  return {
+    start: new BookmarkStart(options.id, numericId),
+    children: options.children,
+    end: new BookmarkEnd(numericId),
+  }
+}
 const config = window.__TDOC_EXPORT_CONFIG__
 if (config) void boot(config).catch(err => console.warn("TDOC Export disabled; site remains available.", err))
 
@@ -825,6 +837,7 @@ function resolveAssetCandidates(source: string, doc: Doc): string[] {
 }
 
 async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext) {
+  nextBookmarkNumericId = 0
   const blocks: any[] = []
   const prepared: Array<{ doc: Doc; html: string; tocEntries: any[] }> = []
   const multipleDocuments = docs.length > 1
@@ -874,8 +887,8 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
     blocks.push(new Paragraph({
       heading: HeadingLevel.HEADING_1,
       children: [
-        new Bookmark({ id: docAnchor(doc.slug), children: [new TextRun(doc.title)] }),
-        new Bookmark({ id: headingAnchor(doc.slug, doc.title), children: [new TextRun("")] }),
+        uniqueBookmark({ id: docAnchor(doc.slug), children: [new TextRun(doc.title)] }),
+        uniqueBookmark({ id: headingAnchor(doc.slug, doc.title), children: [new TextRun("")] }),
       ],
       spacing: { before: 360, after: 200 },
     }))
@@ -926,7 +939,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
       const headingRuns = await inlineRuns(node, doc, includeImages)
       result.push(new Paragraph({
         children: [
-          new Bookmark({ id: node.id || idFor(doc.slug + headingText), children: [new TextRun("")] }),
+          uniqueBookmark({ id: node.id || idFor(doc.slug + headingText), children: [new TextRun("")] }),
           ...(headingRuns.length ? headingRuns : [new TextRun(headingText)]),
         ],
         heading: headingLevel(effectiveLevel),
@@ -936,7 +949,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
       const runs = await inlineRuns(node, doc, includeImages)
       result.push(new Paragraph({
         children: [
-          ...(node.id ? [new Bookmark({ id: node.id, children: [new TextRun("")] })] : []),
+          ...(node.id ? [uniqueBookmark({ id: node.id, children: [new TextRun("")] })] : []),
           ...(runs.length ? runs : [new TextRun(node.textContent ?? "")]),
         ],
         indent: tag === "blockquote" ? { left: 500 } : undefined,
@@ -987,7 +1000,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
 
 async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, includeRootBookmark = false): Promise<any[]> {
   const runs: any[] = []
-  if (includeRootBookmark && node.id) runs.push(new Bookmark({ id: node.id, children: [new TextRun("")] }))
+  if (includeRootBookmark && node.id) runs.push(uniqueBookmark({ id: node.id, children: [new TextRun("")] }))
   const visit = async (current: Node, flags = { bold: false, italic: false, code: false }, isRoot = false) => {
     if (current.nodeType === Node.TEXT_NODE) {
       const value = current.textContent ?? ""
@@ -996,7 +1009,7 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
     }
     if (!(current instanceof Element)) return
     const tag = current.tagName.toLowerCase()
-    if (!isRoot && current.id) runs.push(new Bookmark({ id: current.id, children: [new TextRun("")] }))
+    if (!isRoot && current.id) runs.push(uniqueBookmark({ id: current.id, children: [new TextRun("")] }))
     if (current.classList.contains("katex")) {
       const annotation = current.querySelector('annotation[encoding="application/x-tex"]')
       const latex = annotation?.textContent?.trim() || current.textContent?.trim() || ""
