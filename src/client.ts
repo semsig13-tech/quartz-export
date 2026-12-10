@@ -1027,14 +1027,12 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
           const span = Math.max(1, cell.colSpan || 1)
           const cellAlign = (cell.getAttribute("align") || cell.style.textAlign || "").toLowerCase()
           const alignment = cellAlign === "center" ? "center" : cellAlign === "right" ? "right" : cellAlign === "justify" ? "both" : "left"
-          const noBorders = Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [edge, { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }])) as any
           cells.push(new TableCell({
             children: [new Paragraph({ children: runs.length ? runs : [new TextRun(cell.textContent ?? "")], alignment: alignment as any, spacing: { before: 0, after: 40 } })],
-            shading: !figureTable && cell.tagName.toLowerCase() === "th" ? { fill: theme.tableHeader.replace("#", "") } : undefined,
-            borders: figureTable ? noBorders : undefined,
+            shading: cell.tagName.toLowerCase() === "th" ? { fill: theme.tableHeader.replace("#", "") } : undefined,
             columnSpan: span > 1 ? span : undefined,
             width: { size: columnWidth * span, type: WidthType.PERCENTAGE },
-            margins: figureTable ? { top: 0, bottom: 0, left: 0, right: 0 } : { top: 80, bottom: 80, left: 90, right: 90 },
+            margins: { top: 80, bottom: 80, left: 90, right: 90 },
             verticalAlign: "center",
           }))
         }
@@ -1273,6 +1271,11 @@ async function exportPdf(
       heading.textContent?.trim().toLocaleLowerCase() === doc.title.trim().toLocaleLowerCase(),
     )
     titleHeading?.remove()
+    // Print HTML still uses tables for layout, so mark every image-bearing
+    // table explicitly; relying on a Russian "Рис." caption misses variants.
+    parsed.querySelectorAll("table").forEach(table => {
+      if (isFigureTable(table)) table.classList.add("tdoc-export-figure")
+    })
 
     if (multipleDocuments) {
       for (const heading of [...parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")]) {
