@@ -97,7 +97,7 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
         // Match custom-explorer's displayName fallback: when the page title is
         // "index", show the original source filename rather than the slugified
         // segment. For folder index.md, the folder segment is its display name.
-        const sourcePath = String(file.filePath ?? data.filePath ?? data.relativePath ?? slug).replace(/\\/g, "/")
+        const sourcePath = String(file.filePath ?? data.filePath ?? slug).replace(/\\/g, "/")
         const sourceSegments = sourcePath.split("/").filter(Boolean)
         const contentSegment = sourceSegments.lastIndexOf("content")
         const relativeSourceSegments = contentSegment >= 0
