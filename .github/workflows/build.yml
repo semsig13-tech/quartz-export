@@ -20,3 +20,21 @@ jobs:
         run: npm run typecheck
       - name: Build plugin
         run: npm run build
+      - name: Generate editable Word math test document
+        run: node scripts/verify-docx-math.mjs
+      - name: Verify native OMML output
+        run: |
+          python -m pip install lxml
+          python - <<'PY'
+            from zipfile import ZipFile
+            from lxml import etree
+            
+            with ZipFile("math-regression.docx") as archive:
+                root = etree.fromstring(archive.read("word/document.xml"))
+            ns = {"m":"http://schemas.openxmlformats.org/officeDocument/2006/math"}
+            count = len(root.xpath(".//m:oMath | .//m:oMathPara", namespaces=ns))
+            print(f"OMML objects: {count}")
+            if count < 2:
+                raise SystemExit("DOCX math regression failed: expected at least 2 OMML objects")
+            
+          PY
