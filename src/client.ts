@@ -1083,9 +1083,9 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
           // and force it onto its own line so multiple images never sit side by side
           // or visually collide with the caption that follows.
           const scale = Math.min(1, 640 / canvas.width, 800 / canvas.height)
-          if (runs.some(run => run instanceof ImageRun)) runs.push(new TextRun({ breakLine: true }))
+          if (runs.some(run => run instanceof ImageRun)) runs.push(new TextRun({ break: 1 }))
           runs.push(new ImageRun({ type: "png", data: bytes, transformation: { width: Math.max(1, canvas.width * scale), height: Math.max(1, canvas.height * scale) } }))
-          runs.push(new TextRun({ breakLine: true }))
+          runs.push(new TextRun({ break: 1 }))
         } finally { URL.revokeObjectURL(objectUrl) }
       } catch (error) {
         console.warn("TDOC Export: не удалось встроить изображение", src, error)
