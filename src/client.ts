@@ -998,6 +998,11 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
         }
         rows.push(new TableRow({ children: cells, cantSplit: true }))
       }
+      // Obsidian block references placed on the line after a table are
+      // attached to the preceding TABLE element by markdownHtml(). Tables
+      // cannot carry a Word paragraph bookmark themselves, so emit the target
+      // as a dedicated paragraph immediately before the table.
+      if (node.id) result.push(bookmarkParagraph(node.id))
       if (rows.length) result.push(new Table({
         rows,
         width: { size: 100, type: WidthType.PERCENTAGE },
