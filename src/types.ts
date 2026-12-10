@@ -3,6 +3,8 @@ export interface ExportDocument {
   title: string
   /** Label shown in the site Explorer, including source-filename fallback. */
   displayName?: string
+  /** Original source folder labels used by the custom Explorer trie. */
+  folderNames?: string[]
   folder: string
   markdown: string
   /** Site-relative URL, including the Quartz baseUrl prefix. */
