@@ -652,7 +652,7 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
   if (options.toc) {
     // A real Word TOC field, populated from Heading 1–3 styles. In Word,
     // users can refresh entries and page numbers via References → Update Table.
-    blocks.push(new Paragraph({ text: "Содержание", heading: HeadingLevel.HEADING_1 }))
+    blocks.push(new Paragraph({ text: "Содержание", heading: HeadingLevel.TITLE }))
     blocks.push(new TableOfContents("Содержание", {
       hyperlink: true,
       headingStyleRange: "1-3",
@@ -686,6 +686,7 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
       },
       children: blocks,
     }],
+    features: { updateFields: true },
     styles: { default: { document: { run: { font: theme.font, size: ptToHalfPoint(theme.fontSize), color: theme.color.replace("#", "") } } } },
   })
   downloadBlob(await Packer.toBlob(docx), makeFilename(docs, "docx"))
