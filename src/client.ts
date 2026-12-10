@@ -176,8 +176,8 @@ function injectStyles() {
     .tdoc-export-muted{opacity:.72;font-size:.86rem}
     .tdoc-export-footer{display:flex;justify-content:space-between;gap:.8rem;align-items:center;
       flex-wrap:wrap;margin-top:1rem}
-    .tdoc-export-close{float:right;display:grid;place-items:center;width:36px;height:36px;
-      border:0;background:transparent;color:var(--dark);font-size:2rem;line-height:1;
+    .tdoc-export-close{float:right;display:grid;place-items:center;width:40px;height:40px;
+      border:0;background:transparent;color:var(--dark);font-size:2.2rem;line-height:1;
       font-weight:400;cursor:pointer}
     .tdoc-export-status{min-height:1.3em;margin-top:.6rem;color:#33856E;font-size:.9rem}
     /* Consistent accent color for plugin actions and selection states. */
@@ -328,7 +328,7 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
         await exportDocx(selected, options, theme, linkContext)
         setStatus("DOCX сформирован.")
       } else {
-        await exportPdf(selected, options, theme, linkContext, printWindow!)
+        await exportPdf(selected, options, theme, linkContext, printWindow!, cfg.mathCss)
         setStatus("Документ подготовлен. В окне печати выберите «Сохранить как PDF».")
       }
     } catch (error) {
@@ -344,43 +344,110 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
 }
 
 function renderTree(root: HTMLElement, docs: Doc[]) {
-  type TreeNode = { name: string; path: string; folders: Map<string, TreeNode>; docs: Doc[]; indexDoc?: Doc; folderOrder?: number }
-  const rootNode: TreeNode = { name: "", path: "", folders: new Map(), docs: [] }
+  type TreeNode = {
+    name: string
+    displayName: string
+    path: string
+    folders: Map<string, TreeNode>
+    docs: Doc[]
+    indexDoc?: Doc
+    folderOrder?: number
+  }
+  const rootNode: TreeNode = { name: "", displayName: "", path: "", folders: new Map(), docs: [] }
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })
+
   for (const doc of docs) {
     const parts = doc.slug.split("/").filter(Boolean)
     const isIndex = doc.isIndex ?? parts.at(-1)?.toLowerCase() === "index"
+    const folderParts = parts.slice(0, -1)
     let node = rootNode
-    for (const part of parts.slice(0, -1)) {
+    for (let index = 0; index < folderParts.length; index++) {
+      const part = folderParts[index]
       const nextPath = node.path ? node.path + "/" + part : part
-      if (!node.folders.has(part)) node.folders.set(part, { name: part, path: nextPath, folders: new Map(), docs: [] })
+      if (!node.folders.has(part)) {
+        const sourceName = doc.folderNames?.[index] || part
+        node.folders.set(part, { name: sourceName, displayName: sourceName, path: nextPath, folders: new Map(), docs: [] })
+      }
       node = node.folders.get(part)!
     }
-    if (isIndex) { if (node !== rootNode) { node.indexDoc = doc; node.folderOrder = doc.folderOrder } }
-    else node.docs.push(doc)
+    if (isIndex) {
+      if (node !== rootNode) {
+        node.indexDoc = doc
+        node.folderOrder = doc.folderOrder
+        if (doc.title.toLocaleLowerCase() !== "index") node.displayName = doc.title
+      }
+    } else {
+      node.docs.push(doc)
+    }
   }
-  const compare = (a: {isFolder:boolean;name:string;order?:number}, b: {isFolder:boolean;name:string;order?:number}) => {
+
+  const compare = (
+    a: { isFolder: boolean; name: string; order?: number },
+    b: { isFolder: boolean; name: string; order?: number },
+  ) => {
     if (a.isFolder !== b.isFolder) return a.isFolder ? 1 : -1
-    const ah = typeof a.order === "number" && Number.isFinite(a.order), bh = typeof b.order === "number" && Number.isFinite(b.order)
-    if (ah && !bh) return -1; if (!ah && bh) return 1
-    if (ah && bh && a.order !== b.order) return a.order! - b.order!
+    const aHasOrder = typeof a.order === "number" && Number.isFinite(a.order)
+    const bHasOrder = typeof b.order === "number" && Number.isFinite(b.order)
+    if (aHasOrder && !bHasOrder) return -1
+    if (!aHasOrder && bHasOrder) return 1
+    if (aHasOrder && bHasOrder && a.order !== b.order) return a.order! - b.order!
     return collator.compare(a.name, b.name)
   }
+
   const renderNode = (node: TreeNode): string => {
-    const folders = [...node.folders.values()].sort((a,b)=>compare({isFolder:true,name:a.indexDoc && a.indexDoc.title.toLowerCase()!=="index"?a.indexDoc.title:a.name,order:a.folderOrder},{isFolder:true,name:b.indexDoc && b.indexDoc.title.toLowerCase()!=="index"?b.indexDoc.title:b.name,order:b.folderOrder}))
-    const files = [...node.docs].sort((a,b)=>compare({isFolder:false,name:a.displayName ?? a.title,order:a.noteOrder},{isFolder:false,name:b.displayName ?? b.title,order:b.noteOrder}))
-    const fileHtml = files.map(doc => { const id=idFor(doc.slug); return '<div class="tdoc-export-tree-row tdoc-export-file-row"><input type="checkbox" data-slug="' + escapeAttr(doc.slug) + '" id="' + id + '"><label for="' + id + '" class="tdoc-export-file-label">' + escapeHtml(doc.displayName ?? doc.title) + '</label></div>' }).join("")
-    const folderHtml = folders.map(folder => {
-      const id=idFor("folder:"+folder.path), title=folder.indexDoc && folder.indexDoc.title.toLowerCase()!=="index" ? folder.indexDoc.title : folder.name, indexSlug=folder.indexDoc && !folder.indexDoc.isDraft ? folder.indexDoc.slug : ""
-      return '<div class="tdoc-export-folder" data-folder-node="' + escapeAttr(folder.path) + '"><div class="tdoc-export-tree-row"><input type="checkbox" data-folder="' + escapeAttr(folder.path) + '" ' + (indexSlug ? 'data-index-slug="' + escapeAttr(indexSlug) + '"' : "") + ' id="' + id + '"><button class="tdoc-export-disclosure" type="button" aria-label="Свернуть папку" aria-expanded="true">⌄</button><label for="' + id + '" class="tdoc-export-folder-label">' + escapeHtml(title) + '</label></div><div class="tdoc-export-children">' + renderNode(folder) + '</div></div>'
+    const children = [
+      ...[...node.docs].map(doc => ({ isFolder: false, name: doc.displayName ?? doc.title, order: doc.noteOrder, doc })),
+      ...[...node.folders.values()].map(folder => ({ isFolder: true, name: folder.displayName, order: folder.folderOrder, folder })),
+    ].sort(compare)
+
+    return children.map(child => {
+      if (!child.isFolder && child.doc) {
+        const doc = child.doc
+        const id = idFor(doc.slug)
+        return '<div class="tdoc-export-tree-row tdoc-export-file-row"><input type="checkbox" data-slug="' +
+          escapeAttr(doc.slug) + '" id="' + id + '"><label for="' + id +
+          '" class="tdoc-export-file-label">' + escapeHtml(doc.displayName ?? doc.title) + '</label></div>'
+      }
+
+      const folder = child.folder!
+      const id = idFor("folder:" + folder.path)
+      const indexSlug = folder.indexDoc && !folder.indexDoc.isDraft ? folder.indexDoc.slug : ""
+      return '<div class="tdoc-export-folder" data-folder-node="' + escapeAttr(folder.path) +
+        '"><div class="tdoc-export-tree-row"><input type="checkbox" data-folder="' +
+        escapeAttr(folder.path) + '" ' + (indexSlug ? 'data-index-slug="' + escapeAttr(indexSlug) + '"' : "") +
+        ' id="' + id + '"><button class="tdoc-export-disclosure" type="button" aria-label="Развернуть папку" aria-expanded="false">›</button>' +
+        '<label for="' + id + '" class="tdoc-export-folder-label">' + escapeHtml(folder.displayName) +
+        '</label></div><div class="tdoc-export-children" hidden>' + renderNode(folder) + '</div></div>'
     }).join("")
-    return fileHtml + folderHtml
   }
-  root.innerHTML=renderNode(rootNode)
-  root.querySelectorAll<HTMLButtonElement>(".tdoc-export-disclosure").forEach(button=>button.addEventListener("click",()=>{ const folder=button.closest<HTMLElement>(".tdoc-export-folder")!; const children=folder.querySelector<HTMLElement>(":scope > .tdoc-export-children")!; const expanded=button.getAttribute("aria-expanded")==="true"; button.setAttribute("aria-expanded",String(!expanded)); button.textContent=expanded?"›":"⌄"; children.hidden=expanded }))
-  root.querySelectorAll<HTMLInputElement>("input[data-folder]").forEach(box=>box.addEventListener("change",()=>{ const folder=box.closest<HTMLElement>(".tdoc-export-folder")!; folder.querySelectorAll<HTMLInputElement>("input[data-slug],input[data-folder]").forEach(child=>{child.checked=box.checked;child.indeterminate=false}); updateFolderStates(root) }))
-  root.querySelectorAll<HTMLInputElement>("input[data-slug]").forEach(box=>box.addEventListener("change",()=>updateFolderStates(root)))
+
+  root.innerHTML = renderNode(rootNode)
+  root.querySelectorAll<HTMLButtonElement>(".tdoc-export-disclosure").forEach(button => {
+    button.addEventListener("click", () => {
+      const folder = button.closest<HTMLElement>(".tdoc-export-folder")!
+      const children = folder.querySelector<HTMLElement>(":scope > .tdoc-export-children")!
+      const expanded = button.getAttribute("aria-expanded") === "true"
+      button.setAttribute("aria-expanded", String(!expanded))
+      button.setAttribute("aria-label", expanded ? "Развернуть папку" : "Свернуть папку")
+      button.textContent = expanded ? "›" : "⌄"
+      children.hidden = expanded
+    })
+  })
+  root.querySelectorAll<HTMLInputElement>("input[data-folder]").forEach(box => {
+    box.addEventListener("change", () => {
+      const folder = box.closest<HTMLElement>(".tdoc-export-folder")!
+      folder.querySelectorAll<HTMLInputElement>("input[data-slug],input[data-folder]").forEach(child => {
+        child.checked = box.checked
+        child.indeterminate = false
+      })
+      updateFolderStates(root)
+    })
+  })
+  root.querySelectorAll<HTMLInputElement>("input[data-slug]").forEach(box => {
+    box.addEventListener("change", () => updateFolderStates(root))
+  })
 }
+
 function updateFolderStates(root: Element) {
   const folders=[...root.querySelectorAll<HTMLElement>(".tdoc-export-folder")].reverse()
   for(const folder of folders){ const children=folder.querySelector<HTMLElement>(":scope > .tdoc-export-children"); const boxes=children?[...children.querySelectorAll<HTMLInputElement>(":scope > .tdoc-export-tree-row input[data-slug],:scope > .tdoc-export-folder > .tdoc-export-tree-row input[data-folder]")]:[]; const parent=folder.querySelector<HTMLInputElement>(":scope > .tdoc-export-tree-row input[data-folder]"); if(!parent) continue; const ownIndex=Boolean(parent.dataset.indexSlug && parent.checked); parent.checked=boxes.length===0 ? ownIndex : boxes.every(box=>box.checked)&&(!parent.dataset.indexSlug||ownIndex); parent.indeterminate=boxes.some(box=>box.checked||box.indeterminate)&&!parent.checked }
@@ -567,8 +634,12 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
     if (parent?.closest("code,pre,script,style")) continue
     textNode.textContent = (textNode.textContent ?? "").replace(/[ \\t]+\\^[A-Za-z0-9_-]+(?=\\s*$)/g, "")
   }
+  const headingOccurrences = new Map<string, number>()
   parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6").forEach(heading => {
-    heading.id = headingAnchor(doc.slug, heading.textContent ?? "")
+    const baseAnchor = headingAnchor(doc.slug, heading.textContent ?? "")
+    const occurrence = (headingOccurrences.get(baseAnchor) ?? 0) + 1
+    headingOccurrences.set(baseAnchor, occurrence)
+    heading.id = occurrence === 1 ? baseAnchor : baseAnchor + "-" + occurrence
   })
   parsed.querySelectorAll(".article-meta,.content-meta,.page-meta,.metadata,.publish-date,.modified-date,[data-page-metadata]").forEach(node => node.remove())
   parsed.querySelectorAll("p,li,td,th").forEach(node => {
@@ -619,65 +690,105 @@ function resolveAssetUrl(source: string, doc: Doc): string {
  */
 function resolveAssetCandidates(source: string, doc: Doc): string[] {
   const cleaned = source.trim().replace(/^<|>$/g, "").replace(/\\/g, "/")
+  if (/^(data:|blob:)/i.test(cleaned)) return [cleaned]
+
   const pageUrl = new URL(doc.url, location.origin)
+  const candidates: string[] = []
+  const add = (value: string) => {
+    try {
+      const url = new URL(value, location.origin)
+      if (url.origin === location.origin) candidates.push(url.href)
+    } catch {}
+  }
+
   let pathValue = cleaned
   if (/^https?:/i.test(cleaned)) {
     const parsed = new URL(cleaned)
     if (parsed.origin !== location.origin) return [cleaned]
-    pathValue = decodeURIComponent(parsed.pathname)
-    const pageSegments = pageUrl.pathname.split("/").filter(Boolean)
-    const basePrefix = pageSegments.length > 1 ? "/" + pageSegments[0] : ""
-    if (basePrefix && pathValue.startsWith(basePrefix + "/")) pathValue = pathValue.slice(basePrefix.length + 1)
-    else pathValue = pathValue.replace(/^\/+/, "")
-  } else if (/^(data:|blob:)/i.test(cleaned)) {
-    return [cleaned]
+    try { pathValue = decodeURIComponent(parsed.pathname) } catch { pathValue = parsed.pathname }
+    const baseSegments = pageUrl.pathname.split("/").filter(Boolean)
+    const basePrefix = baseSegments.length > 1 ? "/" + baseSegments[0] : ""
+    if (basePrefix && pathValue.startsWith(basePrefix + "/")) {
+      pathValue = pathValue.slice(basePrefix.length + 1)
+    } else {
+      pathValue = pathValue.replace(/^\/+/, "")
+    }
   }
+
   const pathOnly = pathValue.split(/[?#]/, 1)[0].replace(/^\/+/, "")
   const normalized = pathOnly.replace(/^content\//i, "")
-  const candidates: string[] = []
-  if (/^(media|Media|files|static)\//i.test(normalized)) {
-    candidates.push(siteAssetPath(normalized, doc))
-    if (/^media\//i.test(normalized)) candidates.push(siteAssetPath(normalized.replace(/^media\//i, "Media/"), doc))
-    if (/^Media\//i.test(normalized)) candidates.push(siteAssetPath(normalized.replace(/^Media\//i, "media/"), doc))
-  } else {
-    candidates.push(new URL(pathValue, pageUrl).href)
-    candidates.push(siteAssetPath("media/" + normalized, doc))
-    candidates.push(siteAssetPath("Media/" + normalized, doc))
+  const variants = new Set<string>([normalized])
+  if (/^media\//i.test(normalized)) variants.add(normalized.replace(/^media\//i, "Media/"))
+  if (/^Media\//i.test(normalized)) variants.add(normalized.replace(/^Media\//i, "media/"))
+
+  for (const variant of variants) {
+    add(siteAssetPath(variant, doc))
+    add("/" + variant)
+    add(new URL(variant, pageUrl).href)
+    add("/content/" + variant)
   }
+
+  if (!/^(media|Media|files|static)\//i.test(normalized)) {
+    add(new URL(pathValue, pageUrl).href)
+    add(siteAssetPath("media/" + normalized, doc))
+    add("/media/" + normalized)
+    add("/content/media/" + normalized)
+    add(siteAssetPath("Media/" + normalized, doc))
+    add("/Media/" + normalized)
+  }
+
   return [...new Set(candidates)]
 }
 
 async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext) {
   const blocks: any[] = []
+  const prepared: Array<{ doc: Doc; html: string; tocEntries: any[] }> = []
+  const multipleDocuments = docs.length > 1
+
+  for (const doc of docs) {
+    const html = await markdownHtml(doc, links)
+    const parsed = new DOMParser().parseFromString(html, "text/html")
+    const headings = [...parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")]
+    const tocEntries = [
+      { title: doc.title, level: 1, href: docAnchor(doc.slug) },
+      ...headings
+        .filter(heading => !(heading.tagName === "H1" &&
+          heading.textContent?.trim().toLocaleLowerCase() === doc.title.trim().toLocaleLowerCase()))
+        .map(heading => ({
+          title: heading.textContent?.trim() ?? "",
+          level: Math.min(Number(heading.tagName.slice(1)) + (multipleDocuments ? 1 : 0), 6),
+          href: heading.id || headingAnchor(doc.slug, heading.textContent ?? ""),
+        }))
+        .filter(entry => entry.title),
+    ]
+    prepared.push({ doc, html, tocEntries })
+  }
+
   if (options.toc) {
-    // A real Word TOC field, populated from Heading 1–3 styles. In Word,
-    // users can refresh entries and page numbers via References → Update Table.
     blocks.push(new Paragraph({ text: "Содержание", heading: HeadingLevel.TITLE }))
     blocks.push(new TableOfContents("Содержание", {
       hyperlink: true,
-      headingStyleRange: "1-3",
-      cachedEntries: docs.flatMap((doc) => [
-        { title: doc.title, level: 1, href: docAnchor(doc.slug) },
-        ...[...doc.markdown.matchAll(/^(#{1,3})\\s+(.+)$/gm)].map((match) => {
-          const headingText = match[2].replace(/[#*_\\x60]/g, "").trim()
-          return { title: headingText, level: match[1].length, href: headingAnchor(doc.slug, headingText) }
-        }),
-      ]),
+      headingStyleRange: "1-6",
+      cachedEntries: prepared.flatMap(item => item.tocEntries),
     }))
     blocks.push(new Paragraph({ pageBreakBefore: true, text: "" }))
   }
-  for (let index = 0; index < docs.length; index++) {
-    const doc = docs[index]
+
+  for (let index = 0; index < prepared.length; index++) {
+    const { doc, html } = prepared[index]
     if (index > 0) blocks.push(new Paragraph({ pageBreakBefore: true, text: "" }))
+
     blocks.push(new Paragraph({
-      text: doc.title,
       heading: HeadingLevel.HEADING_1,
-      children: [new Bookmark({ id: docAnchor(doc.slug), children: [new TextRun(doc.title)] })],
+      children: [
+        new Bookmark({ id: docAnchor(doc.slug), children: [new TextRun(doc.title)] }),
+        new Bookmark({ id: headingAnchor(doc.slug, doc.title), children: [new TextRun("")] }),
+      ],
       spacing: { before: 360, after: 200 },
     }))
-    const html = await markdownHtml(doc, links)
-    blocks.push(...await htmlToDocxBlocks(html, doc, options.images, theme))
+    blocks.push(...await htmlToDocxBlocks(html, doc, options.images, theme, multipleDocuments ? 1 : 0, true))
   }
+
   const docx = new Document({
     sections: [{
       properties: {
@@ -699,17 +810,25 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
   downloadBlob(await Packer.toBlob(docx), makeFilename(docs, "docx"))
 }
 
-async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, theme: Theme): Promise<any[]> {
+async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, theme: Theme, headingOffset = 0, skipTitleHeading = false): Promise<any[]> {
   const parsed = new DOMParser().parseFromString(`<main>${html}</main>`, "text/html")
   const main = parsed.querySelector("main")!
   const result: any[] = []
+  let titleHeadingSkipped = false
   for (const node of [...main.children]) {
     const tag = node.tagName.toLowerCase()
     if (/^h[1-6]$/.test(tag)) {
       const level = Number(tag[1])
+      const headingText = node.textContent?.trim() ?? ""
+      if (skipTitleHeading && !titleHeadingSkipped && level === 1 &&
+        headingText.toLocaleLowerCase() === doc.title.trim().toLocaleLowerCase()) {
+        titleHeadingSkipped = true
+        continue
+      }
+      const effectiveLevel = Math.min(level + headingOffset, 6)
       result.push(new Paragraph({
-        children: [new Bookmark({ id: node.id || idFor(doc.slug + node.textContent), children: [new TextRun(node.textContent ?? "")] })],
-        heading: headingLevel(level),
+        children: [new Bookmark({ id: node.id || idFor(doc.slug + headingText), children: [new TextRun(headingText)] })],
+        heading: headingLevel(effectiveLevel),
         spacing: { before: ptToTwip(parseFloat(theme.headings.get(level)?.before ?? "10")), after: ptToTwip(parseFloat(theme.headings.get(level)?.after ?? "6")) },
       }))
     } else if (tag === "p" || tag === "blockquote" || tag === "pre") {
@@ -738,7 +857,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
       for (const tr of tableRows) {
         const cells: TableCell[] = []
         for (const cell of [...tr.children].filter((el): el is HTMLTableCellElement => /^(TH|TD)$/.test(el.tagName))) {
-          const runs = await inlineRuns(cell, doc, includeImages)
+          const runs = await inlineRuns(cell, doc, includeImages, true)
           const span = Math.max(1, cell.colSpan || 1)
           const cellAlign = (cell.getAttribute("align") || cell.style.textAlign || "").toLowerCase()
           const alignment = cellAlign === "center" ? "center" : cellAlign === "right" ? "right" : cellAlign === "justify" ? "both" : "left"
@@ -764,9 +883,10 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
   return result
 }
 
-async function inlineRuns(node: Element, doc: Doc, includeImages: boolean): Promise<any[]> {
+async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, includeRootBookmark = false): Promise<any[]> {
   const runs: any[] = []
-  const visit = async (current: Node, flags = { bold: false, italic: false, code: false }) => {
+  if (includeRootBookmark && node.id) runs.push(new Bookmark({ id: node.id, children: [new TextRun("")] }))
+  const visit = async (current: Node, flags = { bold: false, italic: false, code: false }, isRoot = false) => {
     if (current.nodeType === Node.TEXT_NODE) {
       const value = current.textContent ?? ""
       if (value) runs.push(new TextRun({ text: value, bold: flags.bold, italics: flags.italic, font: flags.code ? "Consolas" : undefined }))
@@ -774,6 +894,7 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean): Prom
     }
     if (!(current instanceof Element)) return
     const tag = current.tagName.toLowerCase()
+    if (!isRoot && current.id) runs.push(new Bookmark({ id: current.id, children: [new TextRun("")] }))
     if (current.classList.contains("katex")) {
       const annotation = current.querySelector('annotation[encoding="application/x-tex"]')
       const latex = annotation?.textContent?.trim() || current.textContent?.trim() || ""
@@ -834,9 +955,9 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean): Prom
       italic: flags.italic || ["em", "i"].includes(tag),
       code: flags.code || tag === "code",
     }
-    for (const child of [...current.childNodes]) await visit(child, next)
+    for (const child of [...current.childNodes]) await visit(child, next, false)
   }
-  for (const child of [...node.childNodes]) await visit(child)
+  for (const child of [...node.childNodes]) await visit(child, undefined, false)
   return runs
 }
 
@@ -873,7 +994,13 @@ function latexToWordMath(source: string): string {
     if (input[i] !== "{") {
       if (input[i] === "\\") {
         const command = input.slice(i + 1).match(/^[A-Za-z]+/)
-        return command ? [input.slice(i, i + 1 + command[0].length), i + 1 + command[0].length] : [input[i] ?? "", i + 1]
+        if (!command) return [input[i] ?? "", i + 1]
+        const commandEnd = i + 1 + command[0].length
+        if (["text", "mathrm", "mathbf", "operatorname", "mathit", "mathsf"].includes(command[0])) {
+          const [, next] = readGroup(input, commandEnd)
+          return [input.slice(i, next), next]
+        }
+        return [input.slice(i, commandEnd), commandEnd]
       }
       return [input[i] ?? "", i + 1]
     }
@@ -952,68 +1079,127 @@ async function imageDimensions(bytes: Uint8Array, mime: string): Promise<{ width
   }
 }
 
-async function exportPdf(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext, printWindow: Window) {
-  const contents = options.toc
-    ? `<nav class="tdoc-export-toc"><h1>Содержание</h1><ol>${docs.map((doc) =>
-        `<li><a href="#${docAnchor(doc.slug)}"><strong>${escapeHtml(doc.title)}</strong></a><ol>${[...doc.markdown.matchAll(/^#{1,3}\\s+(.+)$/gm)]
-          .map((match) => { const headingText = match[1].replace(/[#*_\`]/g, "").trim(); return `<li><a href="#${headingAnchor(doc.slug, headingText)}">${escapeHtml(headingText)}</a></li>` }).join("")}</ol></li>`).join("")}</ol></nav>`
-    : ""
-  const pages = await Promise.all(docs.map(async (doc, index) => {
+async function exportPdf(
+  docs: Doc[],
+  options: ExportOptions,
+  theme: Theme,
+  links: LinkContext,
+  printWindow: Window,
+  mathCssUrl?: string,
+) {
+  const multipleDocuments = docs.length > 1
+  const prepared = await Promise.all(docs.map(async (doc, index) => {
     const parsed = new DOMParser().parseFromString(await markdownHtml(doc, links), "text/html")
-    // MathML is the accessible text alternative; remove it from the PDF's
-    // visible/text layer so each KaTeX formula is emitted only once.
-    parsed.querySelectorAll(".katex-mathml").forEach(node => node.remove())
+    const titleHeading = [...parsed.querySelectorAll<HTMLElement>("h1")].find(heading =>
+      heading.textContent?.trim().toLocaleLowerCase() === doc.title.trim().toLocaleLowerCase(),
+    )
+    titleHeading?.remove()
+
+    if (multipleDocuments) {
+      for (const heading of [...parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")]) {
+        const level = Math.min(Number(heading.tagName.slice(1)) + 1, 6)
+        const replacement = parsed.createElement("h" + level)
+        for (const attribute of [...heading.attributes]) replacement.setAttribute(attribute.name, attribute.value)
+        replacement.innerHTML = heading.innerHTML
+        heading.replaceWith(replacement)
+      }
+    }
+
     for (const image of [...parsed.querySelectorAll<HTMLImageElement>("img[src]")]) {
       const source = image.getAttribute("src") ?? ""
       try {
         let response: Response | undefined
+        let lastError = "not found"
         for (const candidate of resolveAssetCandidates(source, doc)) {
           try {
-            const attempt = await fetch(candidate, { mode: "cors", credentials: "same-origin" })
+            const attempt = await fetch(candidate, { mode: "cors", credentials: "same-origin", cache: "no-store" })
             if (attempt.ok) { response = attempt; break }
-          } catch {}
+            lastError = "HTTP " + attempt.status + " " + candidate
+          } catch (error) {
+            lastError = error instanceof Error ? error.message : String(error)
+          }
         }
-        if (!response) throw new Error("Файл не найден: " + source)
+        if (!response) throw new Error(lastError)
         const blob = await response.blob()
-        image.src = await new Promise<string>((resolve, reject) => {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader()
           reader.onload = () => resolve(String(reader.result))
           reader.onerror = () => reject(reader.error)
           reader.readAsDataURL(blob)
         })
+        image.src = dataUrl
+        image.removeAttribute("srcset")
       } catch (error) {
-        console.warn("TDOC Export: изображение не будет включено в PDF", source, error)
-        image.replaceWith(parsed.createTextNode("[Изображение не загружено: " + (image.alt || source) + "]"))
+        console.warn("TDOC Export: PDF image could not be embedded", source, error)
+        image.replaceWith(parsed.createTextNode("[Не удалось встроить изображение: " + (image.getAttribute("alt") || source) + "]"))
       }
     }
-    return `<section class="tdoc-export-page ${index ? "tdoc-export-break" : ""}">
-      <h1 id="${docAnchor(doc.slug)}">${escapeHtml(doc.title)}</h1>${parsed.body.innerHTML}</section>`
+
+    const tocEntries = [
+      { title: doc.title, level: 1, href: docAnchor(doc.slug) },
+      ...[...parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")]
+        .map(heading => ({
+          title: heading.textContent?.trim() ?? "",
+          level: Number(heading.tagName.slice(1)),
+          href: heading.id,
+        }))
+        .filter(entry => entry.title && entry.href),
+    ]
+
+    const titleAlias = '<span id="' + escapeAttr(headingAnchor(doc.slug, doc.title)) + '"></span>'
+    const section = '<section class="tdoc-export-page ' + (index ? "tdoc-export-break" : "") + '">' +
+      '<h1 id="' + escapeAttr(docAnchor(doc.slug)) + '">' + titleAlias + escapeHtml(doc.title) + '</h1>' +
+      parsed.body.innerHTML + '</section>'
+    return { doc, section, tocEntries }
   }))
-  const css = `
-    @page{size:A4;margin:0}
-    *{box-sizing:border-box}
-    html,body{margin:0;padding:0}
-    body{padding:${theme.margins[0]}mm ${theme.margins[1]}mm ${theme.margins[2]}mm ${theme.margins[3]}mm;color:${theme.color};font-family:"${theme.font}",Arial,sans-serif;font-size:${theme.fontSize};line-height:1.5}
-    h1{font-size:${theme.headings.get(1)?.size ?? "20pt"};color:${theme.headings.get(1)?.color ?? "#26384A"}}
-    h2{font-size:${theme.headings.get(2)?.size ?? "16pt"};color:${theme.headings.get(2)?.color ?? "#365B78"}}
-    h3{font-size:${theme.headings.get(3)?.size ?? "13pt"}}
-    img{max-width:100%;height:auto;object-fit:contain;display:block;margin:10px auto}
-    .katex{white-space:normal}
-    .katex-mathml{display:none!important}
-    table{border-collapse:collapse;width:100%}td,th{border:1px solid ${theme.tableBorder};padding:${theme.tablePadding}}th{background:${theme.tableHeader}}
-    pre{white-space:pre-wrap;background:#f3f3f3;padding:8px}blockquote{border-left:3px solid #aaa;margin-left:0;padding-left:12px}
-    .tdoc-export-break{break-before:page;page-break-before:always}.tdoc-export-toc{break-after:page;page-break-after:always}
-    a{color:inherit;text-decoration:underline}
-    tr,img,pre{break-inside:avoid}
-    @media print{.katex-mathml{display:none!important}.katex-html{display:inline!important}}
-    
-  `
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(makeFilename(docs,"pdf"))}</title><style>${css}</style></head><body>${contents}${pages.join("")}<script>
-    window.addEventListener("load", async () => {
-      await Promise.all(Array.from(document.images).map(img => img.decode().catch(() => undefined)));
-      setTimeout(() => window.print(), 250);
-    });
-  <\/script></body></html>`
+
+  const toc = options.toc
+    ? '<nav class="tdoc-export-toc"><h1>Содержание</h1><ol>' +
+      prepared.flatMap(item => item.tocEntries).map(entry =>
+        '<li class="toc-level-' + entry.level + '"><a href="#' + escapeAttr(entry.href) + '">' +
+        escapeHtml(entry.title) + '</a></li>',
+      ).join("") +
+      '</ol></nav>'
+    : ""
+
+  const css = [
+    "@page{size:A4;margin:0}",
+    "*{box-sizing:border-box}",
+    "html,body{margin:0;padding:0}",
+    'body{padding:' + theme.margins[0] + 'mm ' + theme.margins[1] + 'mm ' + theme.margins[2] + 'mm ' + theme.margins[3] + 'mm;color:' + theme.color + ';font-family:"' + theme.font + '",Arial,sans-serif;font-size:' + theme.fontSize + ';line-height:1.5}',
+    'h1{font-size:' + (theme.headings.get(1)?.size ?? "20pt") + ';color:' + (theme.headings.get(1)?.color ?? "#26384A") + '}',
+    'h2{font-size:' + (theme.headings.get(2)?.size ?? "16pt") + ';color:' + (theme.headings.get(2)?.color ?? "#365B78") + '}',
+    'h3{font-size:' + (theme.headings.get(3)?.size ?? "13pt") + '}',
+    "img{max-width:100%;height:auto;object-fit:contain;display:block;margin:10px auto}",
+    'table{border-collapse:collapse;width:100%}td,th{border:1px solid ' + theme.tableBorder + ';padding:' + theme.tablePadding + '}th{background:' + theme.tableHeader + '}',
+    "pre{white-space:pre-wrap;background:#f3f3f3;padding:8px}blockquote{border-left:3px solid #aaa;margin-left:0;padding-left:12px}",
+    ".tdoc-export-break{break-before:page;page-break-before:always}",
+    ".tdoc-export-toc{break-after:page;page-break-after:always}",
+    ".tdoc-export-toc ol{list-style:none;margin:0;padding:0}",
+    ".tdoc-export-toc li{margin:0 0 .25em}",
+    ".tdoc-export-toc .toc-level-2{margin-left:1.25em}",
+    ".tdoc-export-toc .toc-level-3{margin-left:2.5em}",
+    ".tdoc-export-toc .toc-level-4{margin-left:3.75em}",
+    ".tdoc-export-toc .toc-level-5{margin-left:5em}",
+    ".tdoc-export-toc .toc-level-6{margin-left:6.25em}",
+    "a{color:inherit;text-decoration:underline}",
+    "tr,img,pre{break-inside:avoid}",
+    ".katex{white-space:normal}",
+    ".katex-mathml{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}",
+    ".katex-html{display:inline!important}",
+  ].join("\n")
+
+  const stylesheet = mathCssUrl ? '<link rel="stylesheet" href="' + escapeAttr(mathCssUrl) + '">' : ""
+  const html = '<!doctype html><html><head><meta charset="utf-8"><title>' +
+    escapeHtml(makeFilename(docs, "pdf")) + '</title>' + stylesheet +
+    '<style>' + css + '</style></head><body>' + toc +
+    prepared.map(item => item.section).join("") +
+    '<script>window.addEventListener("load", async () => {' +
+    'await Promise.all(Array.from(document.images).map(img => img.decode().catch(() => undefined)));' +
+    'if (document.fonts && document.fonts.ready) await document.fonts.ready;' +
+    'setTimeout(() => window.print(), 350);' +
+    '});<\\/script></body></html>'
+
   printWindow.document.open()
   printWindow.document.write(html)
   printWindow.document.close()
