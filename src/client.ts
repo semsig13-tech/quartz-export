@@ -775,7 +775,7 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
       ...tocHeadings
         .map(heading => ({
           title: heading.textContent?.trim() ?? "",
-          level: Math.min(Number(heading.tagName.slice(1)) + 1, 6),
+          level: Math.min(Number(heading.tagName.slice(1)) + (multipleDocuments ? 1 : 0), 6),
           href: heading.id || headingAnchor(doc.slug, heading.textContent ?? ""),
         }))
         .filter(entry => entry.title),
@@ -805,7 +805,7 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
       ],
       spacing: { before: 360, after: 200 },
     }))
-    blocks.push(...await htmlToDocxBlocks(html, doc, options.images, theme, 1, true))
+    blocks.push(...await htmlToDocxBlocks(html, doc, options.images, theme, multipleDocuments ? 1 : 0, true))
   }
 
   const docx = new Document({
@@ -1113,12 +1113,14 @@ async function exportPdf(
     )
     titleHeading?.remove()
 
-    for (const heading of [...parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")]) {
-      const level = Math.min(Number(heading.tagName.slice(1)) + 1, 6)
-      const replacement = parsed.createElement("h" + level)
-      for (const attribute of [...heading.attributes]) replacement.setAttribute(attribute.name, attribute.value)
-      replacement.innerHTML = heading.innerHTML
-      heading.replaceWith(replacement)
+    if (multipleDocuments) {
+      for (const heading of [...parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")]) {
+        const level = Math.min(Number(heading.tagName.slice(1)) + 1, 6)
+        const replacement = parsed.createElement("h" + level)
+        for (const attribute of [...heading.attributes]) replacement.setAttribute(attribute.name, attribute.value)
+        replacement.innerHTML = heading.innerHTML
+        heading.replaceWith(replacement)
+      }
     }
 
     if (options.images) for (const image of [...parsed.querySelectorAll<HTMLImageElement>("img[src]")]) {
