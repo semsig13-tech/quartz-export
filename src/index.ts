@@ -98,7 +98,6 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
         // "index", show the original source filename rather than the slugified
         // segment. For folder index.md, the folder segment is its display name.
         const sourcePath = String(file.filePath ?? data.filePath ?? data.relativePath ?? slug).replace(/\\/g, "/")
-        const fileSegmentHint = path.posix.basename(sourcePath).replace(/\\.md$/i, "")
         const sourceSegments = sourcePath.split("/").filter(Boolean)
         const contentSegment = sourceSegments.lastIndexOf("content")
         const relativeSourceSegments = contentSegment >= 0
@@ -106,7 +105,7 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
           : sourceSegments.slice(-Math.max(1, slug.split("/").length))
         const folderNames = relativeSourceSegments.slice(0, -1)
         const displayName = title === "index"
-          ? (isIndex ? path.posix.basename(folder || slug) : fileSegmentHint)
+          ? path.posix.basename(isIndex ? folder || slug : slug)
           : title
         const rawMarkdown = typeof file.value === "string" ? file.value : String(file.value ?? "")
         const markdown = isDraft && isIndex && !options.includeDrafts ? "" : rawMarkdown.replace(/^\uFEFF?---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n/, "")
