@@ -359,26 +359,40 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
     if (!selected.length) { setStatus("Выберите хотя бы один документ."); return }
     button.disabled = true
     setStatus("Подготовка файлов…")
+    let printFrame: HTMLIFrameElement | null = null
     try {
       const options = {
         images: dialog.querySelector<HTMLInputElement>("#tdoc-export-images")!.checked,
         toc: dialog.querySelector<HTMLInputElement>("#tdoc-export-toc")!.checked,
       }
       const format = dialog.querySelector<HTMLSelectElement>("#tdoc-export-format")!.value
-      // Open synchronously in the click gesture so the browser does not block
-      // the print window after asynchronous document preparation.
-      const printWindow = format === "pdf" ? window.open("", "_blank") : null
-      if (format === "pdf" && !printWindow) throw new Error("Браузер заблокировал окно печати. Разрешите всплывающие окна для TDOC.")
+      // Prepare PDF in a background iframe instead of opening a separate tab.
+      // The browser's native print dialog is still required to save the PDF.
+      if (format === "pdf") {
+        printFrame = document.createElement("iframe")
+        printFrame.title = "Подготовка PDF к печати"
+        printFrame.setAttribute("aria-hidden", "true")
+        printFrame.style.cssText = "position:fixed;left:-10000px;top:0;width:210mm;height:297mm;border:0;opacity:0;pointer-events:none"
+        printFrame.addEventListener("load", () => {
+          printFrame?.contentWindow?.addEventListener("afterprint", () => {
+            window.setTimeout(() => printFrame?.remove(), 500)
+          }, { once: true })
+        }, { once: true })
+        document.body.append(printFrame)
+      }
       const theme = await loadTheme(cfg.themeXml)
       const linkContext = createLinkContext(selected, manifest.documents)
       if (format === "docx") {
         await exportDocx(selected, options, theme, linkContext)
         setStatus("DOCX сформирован.")
       } else {
-        await exportPdf(selected, options, theme, linkContext, printWindow!, cfg.mathCss)
-        setStatus("Документ подготовлен. В окне печати выберите «Сохранить как PDF».")
+        const printWindow = printFrame?.contentWindow
+        if (!printWindow) throw new Error("Не удалось создать фоновый документ для печати.")
+        await exportPdf(selected, options, theme, linkContext, printWindow, cfg.mathCss)
+        setStatus("PDF подготовлен. В системном диалоге печати выберите «Сохранить как PDF».")
       }
     } catch (error) {
+      printFrame?.remove()
       console.error(error)
       setStatus(`Ошибка экспорта: ${error instanceof Error ? error.message : String(error)}`)
     } finally {
