@@ -99,6 +99,12 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
         // segment. For folder index.md, the folder segment is its display name.
         const sourcePath = String(file.filePath ?? data.filePath ?? data.relativePath ?? slug).replace(/\\/g, "/")
         const fileSegmentHint = path.posix.basename(sourcePath).replace(/\\.md$/i, "")
+        const sourceSegments = sourcePath.split("/").filter(Boolean)
+        const contentSegment = sourceSegments.lastIndexOf("content")
+        const relativeSourceSegments = contentSegment >= 0
+          ? sourceSegments.slice(contentSegment + 1)
+          : sourceSegments.slice(-Math.max(1, slug.split("/").length))
+        const folderNames = relativeSourceSegments.slice(0, -1)
         const displayName = title.toLocaleLowerCase() === "index"
           ? (isIndex ? path.posix.basename(folder || slug) : fileSegmentHint)
           : title
@@ -108,7 +114,7 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
         const folderOrder = typeof frontmatter.folderOrder === "number" ? frontmatter.folderOrder : undefined
         // Quartz routes index.md to its containing folder, not /folder/index.
         const routeSlug = isIndex ? folder : slug
-        return [{ slug, title, displayName, folder, markdown, url: sitePath(baseUrl, routeSlug), isIndex, isDraft, noteOrder, folderOrder }]
+        return [{ slug, title, displayName, folderNames, folder, markdown, url: sitePath(baseUrl, routeSlug), isIndex, isDraft, noteOrder, folderOrder }]
       }).sort((a, b) => a.slug.localeCompare(b.slug, "ru"))
 
       const manifest: ExportManifest = {
@@ -140,22 +146,27 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
       await copyAsset(path.join(pluginRoot, "../static/icon-dark.svg"), iconPathDark)
       if (cssPath) await copyAsset(path.join(pluginRoot, "../static/export.css"), cssPath)
       if (themePath) await copyAsset(path.join(pluginRoot, "../themes/export-theme.xml"), themePath)
-      // Publish content/Media as a stable root-level asset directory. Markdown links
-      // are authored from many nested folders, so keeping their original relative
-      // paths is not reliable after Quartz rewrites page URLs.
-      // Quartz/Obsidian repositories commonly use lowercase content/media.
-      // Publish both spellings as stable root-level asset directories while
-      // preserving the exact relative path from Markdown.
-      for (const directory of ["media", "Media"]) {
-        const mediaSource = path.join(process.cwd(), "content", directory)
-        try {
-          await fs.access(mediaSource)
-          const mediaTarget = path.join(outputRoot, directory)
-          await fs.mkdir(mediaTarget, { recursive: true })
-          await fs.cp(mediaSource, mediaTarget, { recursive: true, force: true })
-          await collectFiles(mediaTarget, outputFiles)
-        } catch {
-          // Continue: the other spelling may exist in this repository.
+      // Publish attachments from the active Quartz content directory and the
+      // common alternative docs directory. Copy each file explicitly so the
+      // output path is always public/media/... rather than public/content/media/...
+      const copiedMedia = new Set<string>()
+      for (const contentDirectory of ["content", "docs"]) {
+        for (const directory of ["media", "Media"]) {
+          const mediaSource = path.join(process.cwd(), contentDirectory, directory)
+          try {
+            await fs.access(mediaSource)
+            const mediaFiles: string[] = []
+            await collectFiles(mediaSource, mediaFiles)
+            for (const sourceFile of mediaFiles) {
+              const relativePath = path.relative(path.join(process.cwd(), contentDirectory), sourceFile)
+                .split(path.sep).join("/")
+              if (copiedMedia.has(relativePath)) continue
+              copiedMedia.add(relativePath)
+              await copyAsset(sourceFile, relativePath)
+            }
+          } catch {
+            // Continue: the other content root or media casing may exist.
+          }
         }
       }
 
