@@ -133,16 +133,20 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
       // Publish content/Media as a stable root-level asset directory. Markdown links
       // are authored from many nested folders, so keeping their original relative
       // paths is not reliable after Quartz rewrites page URLs.
-      const mediaSource = path.join(process.cwd(), "content", "Media")
-      try {
-        await fs.access(mediaSource)
-        const mediaTarget = path.join(outputRoot, "Media")
-        await fs.mkdir(mediaTarget, { recursive: true })
-        await fs.cp(mediaSource, mediaTarget, { recursive: true, force: true })
-        await collectFiles(mediaTarget, outputFiles)
-      } catch {
-        // Some TDOC installations keep media elsewhere; the client still tries
-        // the page-relative URL as a fallback.
+      // Quartz/Obsidian repositories commonly use lowercase content/media.
+      // Publish both spellings as stable root-level asset directories while
+      // preserving the exact relative path from Markdown.
+      for (const directory of ["media", "Media"]) {
+        const mediaSource = path.join(process.cwd(), "content", directory)
+        try {
+          await fs.access(mediaSource)
+          const mediaTarget = path.join(outputRoot, directory)
+          await fs.mkdir(mediaTarget, { recursive: true })
+          await fs.cp(mediaSource, mediaTarget, { recursive: true, force: true })
+          await collectFiles(mediaTarget, outputFiles)
+        } catch {
+          // Continue: the other spelling may exist in this repository.
+        }
       }
 
       await copyAsset(path.join(pluginRoot, "../node_modules/katex/dist/katex.min.css"), "static/katex/katex.min.css")
