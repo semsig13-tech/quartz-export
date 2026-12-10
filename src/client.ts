@@ -761,11 +761,18 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
     const html = await markdownHtml(doc, links)
     const parsed = new DOMParser().parseFromString(html, "text/html")
     const headings = [...parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")]
+    let titleHeadingSkipped = false
+    const tocHeadings = headings.filter(heading => {
+      if (!titleHeadingSkipped && heading.tagName === "H1" &&
+        heading.textContent?.trim().toLocaleLowerCase() === doc.title.trim().toLocaleLowerCase()) {
+        titleHeadingSkipped = true
+        return false
+      }
+      return true
+    })
     const tocEntries = [
       { title: doc.title, level: 1, href: docAnchor(doc.slug) },
-      ...headings
-        .filter(heading => !(heading.tagName === "H1" &&
-          heading.textContent?.trim().toLocaleLowerCase() === doc.title.trim().toLocaleLowerCase()))
+      ...tocHeadings
         .map(heading => ({
           title: heading.textContent?.trim() ?? "",
           level: Math.min(Number(heading.tagName.slice(1)) + 1, 6),
@@ -958,7 +965,7 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
         } finally { URL.revokeObjectURL(objectUrl) }
       } catch (error) {
         console.warn("TDOC Export: не удалось встроить изображение", src, error)
-        runs.push(new TextRun({ text: "[Изображение не загружено: " + (current.getAttribute("alt") ?? src) + "]" }))
+        // Never leak an implementation placeholder into the exported document.
       }
       return
     }
@@ -1140,7 +1147,7 @@ async function exportPdf(
         image.removeAttribute("srcset")
       } catch (error) {
         console.warn("TDOC Export: PDF image could not be embedded", source, error)
-        image.replaceWith(parsed.createTextNode("[Не удалось встроить изображение: " + (image.getAttribute("alt") || source) + "]"))
+        image.remove()
       }
     }
 
