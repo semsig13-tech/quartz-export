@@ -105,7 +105,7 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
           ? sourceSegments.slice(contentSegment + 1)
           : sourceSegments.slice(-Math.max(1, slug.split("/").length))
         const folderNames = relativeSourceSegments.slice(0, -1)
-        const displayName = title.toLocaleLowerCase() === "index"
+        const displayName = title === "index"
           ? (isIndex ? path.posix.basename(folder || slug) : fileSegmentHint)
           : title
         const rawMarkdown = typeof file.value === "string" ? file.value : String(file.value ?? "")
