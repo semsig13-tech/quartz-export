@@ -85,7 +85,7 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
 
         const data = file.data ?? {}
         const slug = String(data.slug ?? data.relativePath ?? "").replace(/^\/+|\/+$/g, "")
-        if (!slug || slug.startsWith("tags/")) return []
+        if (!slug || slug.split("/").some((segment) => segment === "tags")) return []
 
         const frontmatter = data.frontmatter ?? {}
         const isIndex = path.posix.basename(slug).toLowerCase() === "index"
