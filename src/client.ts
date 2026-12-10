@@ -2,7 +2,7 @@ import { marked } from "marked"
 import {
   Document, Packer, Paragraph, TextRun, HeadingLevel,
   ImageRun, Table, TableRow, TableCell, WidthType, BorderStyle, TableOfContents,
-  ExternalHyperlink, InternalHyperlink, BookmarkStart, BookmarkEnd,
+  ExternalHyperlink, InternalHyperlink, Bookmark, BookmarkStart, BookmarkEnd,
 } from "docx"
 import katex from "katex"
 import { Math as DocxMath, MathRun, MathFraction, MathRadical } from "docx/math"
@@ -45,13 +45,16 @@ let manifestBasePath = ""
 // docx's Bookmark wrapper has historically allocated its numeric w:id per instance,
 // which can make every bookmark pair collide. Allocate ids across the whole DOCX.
 let nextBookmarkNumericId = 0
-function uniqueBookmark(options: { id: string; children: any[] }): any {
+function uniqueBookmark(options: { id: string; children: any[] }): Bookmark {
   const numericId = ++nextBookmarkNumericId
-  return {
+  // Keep the actual docx Bookmark class: Paragraph expects a BuilderElement,
+  // not a plain object. Replace only its range markers to use document-wide IDs.
+  const bookmark = new Bookmark(options)
+  Object.assign(bookmark, {
     start: new BookmarkStart(options.id, numericId),
-    children: options.children,
     end: new BookmarkEnd(numericId),
-  }
+  })
+  return bookmark
 }
 const config = window.__TDOC_EXPORT_CONFIG__
 if (config) void boot(config).catch(err => console.warn("TDOC Export disabled; site remains available.", err))
