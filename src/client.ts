@@ -623,6 +623,9 @@ function createLinkContext(selected: Doc[], allDocs: Doc[]): LinkContext {
 function normalizeSlug(value: string) {
   return decodeURIComponent(value).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").replace(/\.md$/i, "").toLocaleLowerCase()
 }
+function safeDecodeURIComponent(value: string) {
+  try { return decodeURIComponent(value) } catch { return value }
+}
 // Word bookmark names are restricted: start with a letter and contain only
 // letters, digits or underscores. Hyphens in the previous names caused Word
 // to ignore the bookmarks and resolve internal links to the document start.
@@ -711,8 +714,11 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
     if (/^(https?:|mailto:|tel:)/i.test(href) || /\.(?:png|jpe?g|gif|svg|webp|pdf|zip)(?:[?#]|$)/i.test(href)) return _all
     if (/\.md(?:#|$)/i.test(href) || (!/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith("/") && !/^(?:#|\?|\/)/.test(href))) {
       const [path, fragment] = href.split("#", 2)
-      const resolved = resolveWikiTarget(path, doc, links)
-      return "[" + label + "](" + resolved + (fragment ? "#" + encodeURIComponent(fragment) : "") + ")"
+      // Resolve path and fragment together; appending a fragment to an already
+      // anchored document URL creates an invalid link with two # fragments.
+      const target = path + (fragment ? "#" + safeDecodeURIComponent(fragment) : "")
+      const resolved = resolveWikiTarget(target, doc, links)
+      return "[" + label + "](" + resolved + ")"
     }
     return _all
   })
@@ -932,7 +938,9 @@ function bookmarkParagraph(id: string): Paragraph {
 }
 
 function isFigureTable(table: Element): boolean {
-  return Boolean(table.querySelector("img")) && /Рис\\.?\\s*\\d*/i.test(table.textContent ?? "")
+  // Any image-bearing table is a layout table, not a data table. Keeping it as
+  // a Word table constrains image width to individual cells and causes clipping.
+  return Boolean(table.querySelector("img"))
 }
 
 async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, theme: Theme, headingOffset = 0, skipTitleHeading = false): Promise<any[]> {
@@ -975,12 +983,39 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
         result.push(new Paragraph({ children: runs, bullet: tag === "ul" ? { level: 0 } : undefined, spacing: { after: 60 } }))
       }
     } else if (tag === "table") {
-      // Obsidian block references placed on a line after a figure/table are
-      // promoted to the table element in markdownHtml(). Preserve that target
-      // as a real Word bookmark before emitting the table; inlineRuns() only
-      // handles bookmarks inside cells and otherwise the target is lost.
+      // Image-bearing Markdown tables are often used only to align figures.
+      // Export images as full-width paragraphs instead of narrow Word cells.
+      if (isFigureTable(node)) {
+        if (node.id) result.push(bookmarkParagraph(node.id))
+        const cells = [...node.querySelectorAll(":scope > thead > tr > th, :scope > thead > tr > td, :scope > tbody > tr > th, :scope > tbody > tr > td, :scope > tr > th, :scope > tr > td")]
+        for (const cell of cells) {
+          const images = [...cell.querySelectorAll("img")]
+          for (const image of images) {
+            const wrapper = parsed.createElement("span")
+            wrapper.append(image.cloneNode(true))
+            const imageRuns = await inlineRuns(wrapper, doc, includeImages)
+            if (imageRuns.length) result.push(new Paragraph({
+              children: imageRuns,
+              alignment: "center",
+              spacing: { before: 0, after: 80 },
+            }))
+          }
+          const caption = cell.cloneNode(true) as HTMLElement
+          caption.querySelectorAll("img").forEach(image => image.remove())
+          const captionText = caption.textContent?.trim() ?? ""
+          if (captionText) {
+            const captionRuns = await inlineRuns(caption, doc, false)
+            result.push(new Paragraph({
+              children: captionRuns.length ? captionRuns : [new TextRun(captionText)],
+              alignment: "center",
+              spacing: { before: 0, after: 160 },
+            }))
+          }
+        }
+        continue
+      }
+      // Preserve block references on ordinary data tables.
       if (node.id) result.push(bookmarkParagraph(node.id))
-      const figureTable = isFigureTable(node)
       const rows: TableRow[] = []
       const tableRows = [...node.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr")]
       const columnCount = Math.max(1, ...tableRows.map(tr => [...tr.children].reduce((sum, cell) => sum + Math.max(1, Number((cell as HTMLTableCellElement).colSpan || 1)), 0)))
@@ -1082,7 +1117,8 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
           // Keep each figure image within the printable A4 area (with margins),
           // and force it onto its own line so multiple images never sit side by side
           // or visually collide with the caption that follows.
-          const scale = Math.min(1, 640 / canvas.width, 800 / canvas.height)
+          // Fit the complete image into the printable page area.
+          const scale = Math.min(1, 620 / canvas.width, 680 / canvas.height)
           if (runs.some(run => run instanceof ImageRun)) runs.push(new TextRun({ break: 1 }))
           runs.push(new ImageRun({ type: "png", data: bytes, transformation: { width: Math.max(1, canvas.width * scale), height: Math.max(1, canvas.height * scale) } }))
           runs.push(new TextRun({ break: 1 }))
