@@ -482,7 +482,19 @@ function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   return new URL(sitePath + (heading ? "#" + (heading.startsWith("^") ? heading.slice(1) : headingKey(heading)) : ""), new URL(doc.url, location.origin)).href
 }
 async function markdownHtml(doc: Doc, links: LinkContext) {
-  const withBlockMarkers = doc.markdown.replace(/^\^([A-Za-z0-9_-]+)\s*$/gm, (_all, blockId: string) => `<span data-tdoc-block="${blockId}"></span>`)
+  // Obsidian block IDs may be standalone lines or suffixes at the end of a
+  // paragraph/list item. Ignore fenced code blocks so literal examples survive.
+  let inFence = false
+  const withBlockMarkers = doc.markdown.split("\n").map((line) => {
+    const fence = line.match(/^\s{0,3}(`{3,}|~{3,})/)
+    if (fence) { inFence = !inFence; return line }
+    if (inFence) return line
+    const standalone = line.match(/^\^([A-Za-z0-9_-]+)\s*$/)
+    if (standalone) return `<span data-tdoc-block="${standalone[1]}"></span>`
+    const suffix = line.match(/^(.*?)[ \t]+\^([A-Za-z0-9_-]+)[ \t]*$/)
+    if (suffix) return `${suffix[1]}<span data-tdoc-block="${suffix[2]}"></span>`
+    return line
+  }).join("\n")
   let source = withBlockMarkers.replace(/!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
     (_all, target: string, alt?: string) => "![" + (alt ?? target.trim()) + "](" + resolveAssetUrl(target.trim(), doc) + ")")
   source = source.replace(/(?<!!)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_all, target: string, alias?: string) => {
@@ -522,7 +534,11 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
   parsed.querySelectorAll<HTMLElement>("span[data-tdoc-block]").forEach(marker => {
     const blockId = marker.dataset.tdocBlock ?? ""
     const parent = marker.parentElement
-    const target = (parent?.previousElementSibling as HTMLElement | null) ?? parent
+    const markerOnlyParagraph = parent?.tagName === "P" &&
+      ![...parent.childNodes].some(child => child !== marker && (child.textContent ?? "").trim())
+    const target = markerOnlyParagraph
+      ? (parent?.previousElementSibling as HTMLElement | null) ?? parent
+      : parent
     if (target && blockId) target.id = blockAnchor(doc.slug, blockId)
     marker.remove()
   })
@@ -657,8 +673,10 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
         for (const cell of [...tr.children].filter((el): el is HTMLTableCellElement => /^(TH|TD)$/.test(el.tagName))) {
           const runs = await inlineRuns(cell, doc, includeImages)
           const span = Math.max(1, cell.colSpan || 1)
+          const cellAlign = (cell.getAttribute("align") || cell.style.textAlign || "").toLowerCase()
+          const alignment = cellAlign === "center" ? "center" : cellAlign === "right" ? "right" : cellAlign === "justify" ? "both" : "left"
           cells.push(new TableCell({
-            children: [new Paragraph({ children: runs.length ? runs : [new TextRun(cell.textContent ?? "")], spacing: { before: 0, after: 40 } })],
+            children: [new Paragraph({ children: runs.length ? runs : [new TextRun(cell.textContent ?? "")], alignment: alignment as any, spacing: { before: 0, after: 40 } })],
             shading: cell.tagName.toLowerCase() === "th" ? { fill: theme.tableHeader.replace("#", "") } : undefined,
             columnSpan: span > 1 ? span : undefined,
             width: { size: columnWidth * span, type: WidthType.PERCENTAGE },
@@ -758,10 +776,15 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean): Prom
 function latexToWordMath(source: string): string {
   const greek: Record<string,string> = { alpha:"α", beta:"β", gamma:"γ", delta:"δ", epsilon:"ε", theta:"θ", lambda:"λ", mu:"μ", pi:"π", rho:"ρ", sigma:"σ", phi:"φ", omega:"ω", Gamma:"Γ", Delta:"Δ", Theta:"Θ", Lambda:"Λ", Pi:"Π", Sigma:"Σ", Phi:"Φ", Omega:"Ω" }
   const symbols: Record<string,string> = { cdot:"·", times:"×", div:"÷", pm:"±", mp:"∓", leq:"≤", geq:"≥", neq:"≠", approx:"≈", infty:"∞", to:"→", rightarrow:"→", leftarrow:"←", degree:"°", sum:"∑", int:"∫" }
-  let value = source.replace(/\\(left|right|mathrm|mathbf|text|operatorname)\b/g, "")
+  // Expand structural commands before replacing generic LaTeX commands.
+  let value = source
+    .replace(/\\left\s*/g, "")
+    .replace(/\\right\s*/g, "")
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "$1⁄$2")
+    .replace(/\\sqrt\{([^{}]+)\}/g, "√($1)")
+    .replace(/\\mathrm\{([^{}]+)\}|\\mathbf\{([^{}]+)\}|\\text\{([^{}]+)\}|\\operatorname\{([^{}]+)\}/g,
+      (_all, a: string, b: string, c: string, d: string) => a ?? b ?? c ?? d ?? "")
   value = value.replace(/\\([A-Za-z]+)/g, (_all, name: string) => greek[name] ?? symbols[name] ?? name)
-  value = value.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "$1⁄$2")
-  value = value.replace(/\\sqrt\{([^{}]+)\}/g, "√($1)")
   const sub: Record<string,string> = { "0":"₀","1":"₁","2":"₂","3":"₃","4":"₄","5":"₅","6":"₆","7":"₇","8":"₈","9":"₉","+":"₊","-":"₋","i":"ᵢ","n":"ₙ","p":"ₚ","t":"ₜ","a":"ₐ","e":"ₑ","k":"ₖ","m":"ₘ" }
   const sup: Record<string,string> = { "0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹","+":"⁺","-":"⁻","n":"ⁿ","i":"ⁱ" }
   value = value.replace(/_\{([^{}]+)\}|_([A-Za-z0-9+-])/g, (_m, group: string, single: string) => [...(group ?? single)].map(ch => sub[ch] ?? ch).join(""))
