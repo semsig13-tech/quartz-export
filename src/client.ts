@@ -975,6 +975,11 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
         result.push(new Paragraph({ children: runs, bullet: tag === "ul" ? { level: 0 } : undefined, spacing: { after: 60 } }))
       }
     } else if (tag === "table") {
+      // Obsidian block references placed on a line after a figure/table are
+      // promoted to the table element in markdownHtml(). Preserve that target
+      // as a real Word bookmark before emitting the table; inlineRuns() only
+      // handles bookmarks inside cells and otherwise the target is lost.
+      if (node.id) result.push(bookmarkParagraph(node.id))
       const figureTable = isFigureTable(node)
       const rows: TableRow[] = []
       const tableRows = [...node.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr")]
