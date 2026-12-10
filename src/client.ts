@@ -383,7 +383,7 @@ function renderTree(root: HTMLElement, docs: Doc[]) {
       if (node !== rootNode) {
         node.indexDoc = doc
         node.folderOrder = doc.folderOrder
-        if (doc.title.toLocaleLowerCase() !== "index") node.displayName = doc.title
+        if (doc.title !== "index") node.displayName = doc.title
       }
     } else {
       node.docs.push(doc)
