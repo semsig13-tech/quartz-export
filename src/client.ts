@@ -368,7 +368,7 @@ function renderTree(root: HTMLElement, docs: Doc[]) {
   }
   const renderNode = (node: TreeNode): string => {
     const folders = [...node.folders.values()].sort((a,b)=>compare({isFolder:true,name:a.indexDoc && a.indexDoc.title.toLowerCase()!=="index"?a.indexDoc.title:a.name,order:a.folderOrder},{isFolder:true,name:b.indexDoc && b.indexDoc.title.toLowerCase()!=="index"?b.indexDoc.title:b.name,order:b.folderOrder}))
-    const files = [...node.docs].sort((a,b)=>compare({isFolder:false,name:a.title,order:a.noteOrder},{isFolder:false,name:b.title,order:b.noteOrder}))
+    const files = [...node.docs].sort((a,b)=>compare({isFolder:false,name:a.displayName ?? a.title,order:a.noteOrder},{isFolder:false,name:b.displayName ?? b.title,order:b.noteOrder}))
     const fileHtml = files.map(doc => { const id=idFor(doc.slug); return '<div class="tdoc-export-tree-row tdoc-export-file-row"><input type="checkbox" data-slug="' + escapeAttr(doc.slug) + '" id="' + id + '"><label for="' + id + '" class="tdoc-export-file-label">' + escapeHtml(doc.displayName ?? doc.title) + '</label></div>' }).join("")
     const folderHtml = folders.map(folder => {
       const id=idFor("folder:"+folder.path), title=folder.indexDoc && folder.indexDoc.title.toLowerCase()!=="index" ? folder.indexDoc.title : folder.name, indexSlug=folder.indexDoc && !folder.indexDoc.isDraft ? folder.indexDoc.slug : ""
@@ -471,9 +471,23 @@ function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   const [rawPath, rawHeading] = target.split("#", 2)
   const path = rawPath.trim() || doc.slug
   const base = doc.slug.includes("/") ? doc.slug.slice(0, doc.slug.lastIndexOf("/") + 1) : ""
-  const clean = (value: string) => normalizeSlug(value.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\.md$/i, ""))
-  const candidates = [clean(path), clean(base + path), clean(path.split("/").pop() ?? path)]
-  if (path && !/\/index$/i.test(path) && !/\.md$/i.test(path)) candidates.unshift(clean(path + "/index"), clean(base + path + "/index"))
+  const clean = (value: string) => {
+    const parts: string[] = []
+    for (const segment of value.replace(/\\/g, "/").split("/")) {
+      if (!segment || segment === ".") continue
+      if (segment === "..") { parts.pop(); continue }
+      parts.push(segment)
+    }
+    return normalizeSlug(parts.join("/").replace(/\.md$/i, ""))
+  }
+  const absolutePath = rawPath.trim().startsWith("/")
+  const candidates = absolutePath
+    ? [clean(path)]
+    : [clean(path), clean(base + path), clean(path.split("/").pop() ?? path)]
+  if (path && !/\/index$/i.test(path) && !/\.md$/i.test(path)) {
+    const folderCandidates = absolutePath ? [clean(path + "/index")] : [clean(path + "/index"), clean(base + path + "/index")]
+    candidates.unshift(...folderCandidates)
+  }
   let resolved = candidates.map(candidate => links.bySlug.get(candidate)).find(Boolean)
   if (!resolved) {
     const wanted = clean(path.split("/").pop() ?? path)
