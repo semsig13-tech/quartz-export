@@ -992,12 +992,14 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
           const span = Math.max(1, cell.colSpan || 1)
           const cellAlign = (cell.getAttribute("align") || cell.style.textAlign || "").toLowerCase()
           const alignment = cellAlign === "center" ? "center" : cellAlign === "right" ? "right" : cellAlign === "justify" ? "both" : "left"
+          const noBorders = Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [edge, { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }])) as any
           cells.push(new TableCell({
             children: [new Paragraph({ children: runs.length ? runs : [new TextRun(cell.textContent ?? "")], alignment: alignment as any, spacing: { before: 0, after: 40 } })],
             shading: !figureTable && cell.tagName.toLowerCase() === "th" ? { fill: theme.tableHeader.replace("#", "") } : undefined,
+            borders: figureTable ? noBorders : undefined,
             columnSpan: span > 1 ? span : undefined,
             width: { size: columnWidth * span, type: WidthType.PERCENTAGE },
-            margins: { top: 80, bottom: 80, left: 90, right: 90 },
+            margins: figureTable ? { top: 0, bottom: 0, left: 0, right: 0 } : { top: 80, bottom: 80, left: 90, right: 90 },
             verticalAlign: "center",
           }))
         }
@@ -1077,8 +1079,13 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
           context.drawImage(image, 0, 0, canvas.width, canvas.height)
           const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("PNG conversion failed")), "image/png"))
           const bytes = new Uint8Array(await png.arrayBuffer())
-          const scale = Math.min(1, 520 / canvas.width, 680 / canvas.height)
+          // Keep each figure image within the printable A4 area (with margins),
+          // and force it onto its own line so multiple images never sit side by side
+          // or visually collide with the caption that follows.
+          const scale = Math.min(1, 640 / canvas.width, 800 / canvas.height)
+          if (runs.some(run => run instanceof ImageRun)) runs.push(new TextRun({ breakLine: true }))
           runs.push(new ImageRun({ type: "png", data: bytes, transformation: { width: Math.max(1, canvas.width * scale), height: Math.max(1, canvas.height * scale) } }))
+          runs.push(new TextRun({ breakLine: true }))
         } finally { URL.revokeObjectURL(objectUrl) }
       } catch (error) {
         console.warn("TDOC Export: не удалось встроить изображение", src, error)
