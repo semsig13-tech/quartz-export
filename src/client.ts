@@ -161,6 +161,12 @@ function injectStyles() {
     .tdoc-export-action:disabled{opacity:.55;cursor:wait}
     .tdoc-export-tree{border:1px solid var(--lightgray);border-radius:8px;padding:.55rem;
       max-height:43vh;overflow:auto}
+    .tdoc-export-order{margin-top:.8rem;padding:.7rem;border:1px solid var(--lightgray);border-radius:8px}
+    .tdoc-export-order-list{margin:.5rem 0;padding-left:1.6rem}
+    .tdoc-export-order-list li{display:flex;align-items:center;gap:.45rem;padding:.2rem 0}
+    .tdoc-export-order-list li span{flex:1;min-width:0;overflow-wrap:anywhere}
+    .tdoc-export-order-list button{border:1px solid #33856E;border-radius:4px;background:#33856E;color:white;padding:.1rem .5rem;cursor:pointer}
+    .tdoc-export-order-list button:disabled{opacity:.35;cursor:default}
     .tdoc-export-tree-row{display:flex;align-items:center;gap:.45rem;min-height:30px;padding:2px 5px;
       border-radius:5px;color:var(--dark)}
     .tdoc-export-tree-row:hover{background:var(--highlight)}
@@ -279,6 +285,7 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
       <button class="tdoc-export-action" type="button" data-action="explorer">Выбрать видимые в проводнике</button>
     </div>
     <div class="tdoc-export-tree"></div>
+    <section class="tdoc-export-order" aria-label="Порядок документов" hidden><strong>Порядок документов в файле</strong><ol class="tdoc-export-order-list"></ol><p class="tdoc-export-muted">Измените порядок стрелками; он будет использован при экспорте.</p></section>
     <div class="tdoc-export-footer">
       <label>Формат:
         <select id="tdoc-export-format"><option value="docx">Word (.docx)</option><option value="pdf">PDF (.pdf)</option></select>
@@ -293,6 +300,39 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
   document.body.append(backdrop)
   const tree = dialog.querySelector<HTMLElement>(".tdoc-export-tree")!
   renderTree(tree, manifest.documents)
+  const orderPanel = dialog.querySelector<HTMLElement>(".tdoc-export-order")!
+  const orderList = dialog.querySelector<HTMLOListElement>(".tdoc-export-order-list")!
+  let orderedSlugs: string[] = []
+  const selectedInTreeOrder = () => getSelectedInTreeOrder(tree, manifest.documents)
+  const refreshOrderList = (reset = false) => {
+    const treeOrder = selectedInTreeOrder()
+    const selectedSet = new Set(treeOrder.map(doc => doc.slug))
+    if (reset || !orderedSlugs.length) orderedSlugs = treeOrder.map(doc => doc.slug)
+    else {
+      const previous = orderedSlugs.filter(slug => selectedSet.has(slug))
+      orderedSlugs = previous.concat(treeOrder.map(doc => doc.slug).filter(slug => !previous.includes(slug)))
+    }
+    orderPanel.hidden = treeOrder.length < 2
+    orderList.innerHTML = orderedSlugs.map((slug, index) => {
+      const doc = manifest.documents.find(item => item.slug === slug)!
+      return '<li data-slug="' + escapeAttr(slug) + '"><span>' + escapeHtml(doc.displayName ?? doc.title) +
+        '</span><button type="button" data-move="up" aria-label="Переместить выше" ' + (index === 0 ? 'disabled' : '') + '>↑</button>' +
+        '<button type="button" data-move="down" aria-label="Переместить ниже" ' + (index === orderedSlugs.length - 1 ? 'disabled' : '') + '>↓</button></li>'
+    }).join("")
+  }
+  refreshOrderList(true)
+  tree.addEventListener("change", () => refreshOrderList())
+  orderPanel.addEventListener("click", event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-move]")
+    if (!button) return
+    const item = button.closest<HTMLElement>("li[data-slug]")
+    if (!item) return
+    const index = orderedSlugs.indexOf(item.dataset.slug!)
+    const next = index + (button.dataset.move === "up" ? -1 : 1)
+    if (index < 0 || next < 0 || next >= orderedSlugs.length) return
+    ;[orderedSlugs[index], orderedSlugs[next]] = [orderedSlugs[next], orderedSlugs[index]]
+    refreshOrderList()
+  })
   const close = () => backdrop.remove()
   dialog.querySelector(".tdoc-export-close")!.addEventListener("click", close)
   backdrop.addEventListener("click", (event) => { if (event.target === backdrop) close() })
@@ -315,9 +355,7 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
       return
     }
     if (action !== "export") return
-    const selectedSlugs = new Set([...tree.querySelectorAll<HTMLInputElement>("input[data-slug]:checked")].map((box) => box.dataset.slug!))
-    tree.querySelectorAll<HTMLInputElement>("input[data-folder]:checked[data-index-slug]").forEach(box => selectedSlugs.add(box.dataset.indexSlug!))
-    const selected = manifest.documents.filter((doc) => selectedSlugs.has(doc.slug))
+    const selected = orderedSlugs.map(slug => manifest.documents.find(doc => doc.slug === slug)).filter((doc): doc is Doc => Boolean(doc))
     if (!selected.length) { setStatus("Выберите хотя бы один документ."); return }
     button.disabled = true
     setStatus("Подготовка файлов…")
@@ -458,6 +496,32 @@ function renderTree(root: HTMLElement, docs: Doc[]) {
   root.querySelectorAll<HTMLInputElement>("input[data-slug]").forEach(box => {
     box.addEventListener("change", () => updateFolderStates(root))
   })
+}
+
+function getSelectedInTreeOrder(root: HTMLElement, docs: Doc[]): Doc[] {
+  const bySlug = new Map(docs.map(doc => [doc.slug, doc]))
+  const result: Doc[] = []
+  const visit = (container: Element) => {
+    for (const child of [...container.children]) {
+      if (child.classList.contains("tdoc-export-file-row")) {
+        const box = child.querySelector<HTMLInputElement>("input[data-slug]")
+        if (box?.checked) {
+          const doc = bySlug.get(box.dataset.slug!)
+          if (doc) result.push(doc)
+        }
+      } else if (child.classList.contains("tdoc-export-folder")) {
+        const folderBox = child.querySelector<HTMLInputElement>(":scope > .tdoc-export-tree-row input[data-folder]")
+        if (folderBox?.checked && folderBox.dataset.indexSlug) {
+          const indexDoc = bySlug.get(folderBox.dataset.indexSlug)
+          if (indexDoc) result.push(indexDoc)
+        }
+        const nested = child.querySelector<HTMLElement>(":scope > .tdoc-export-children")
+        if (nested) visit(nested)
+      }
+    }
+  }
+  visit(root)
+  return result
 }
 
 function updateFolderStates(root: Element) {
@@ -770,6 +834,8 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
       }
       return true
     })
+    parsed.querySelectorAll("table").forEach(table => { if (isFigureTable(table)) table.classList.add("tdoc-export-figure") })
+
     const tocEntries = [
       { title: doc.title, level: 1, href: docAnchor(doc.slug) },
       ...tocHeadings
@@ -829,6 +895,10 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
   downloadBlob(await Packer.toBlob(docx), makeFilename(docs, "docx"))
 }
 
+function isFigureTable(table: Element): boolean {
+  return Boolean(table.querySelector("img")) && /Рис\\.?\\s*\\d*/i.test(table.textContent ?? "")
+}
+
 async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, theme: Theme, headingOffset = 0, skipTitleHeading = false): Promise<any[]> {
   const parsed = new DOMParser().parseFromString(`<main>${html}</main>`, "text/html")
   const main = parsed.querySelector("main")!
@@ -845,8 +915,12 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
         continue
       }
       const effectiveLevel = Math.min(level + headingOffset, 6)
+      const headingRuns = await inlineRuns(node, doc, includeImages)
       result.push(new Paragraph({
-        children: [new Bookmark({ id: node.id || idFor(doc.slug + headingText), children: [new TextRun(headingText)] })],
+        children: [
+          new Bookmark({ id: node.id || idFor(doc.slug + headingText), children: [new TextRun("")] }),
+          ...(headingRuns.length ? headingRuns : [new TextRun(headingText)]),
+        ],
         heading: headingLevel(effectiveLevel),
         spacing: { before: ptToTwip(parseFloat(theme.headings.get(effectiveLevel)?.before ?? "10")), after: ptToTwip(parseFloat(theme.headings.get(effectiveLevel)?.after ?? "6")) },
       }))
@@ -869,6 +943,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
         result.push(new Paragraph({ children: runs, bullet: tag === "ul" ? { level: 0 } : undefined, spacing: { after: 60 } }))
       }
     } else if (tag === "table") {
+      const figureTable = isFigureTable(node)
       const rows: TableRow[] = []
       const tableRows = [...node.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr")]
       const columnCount = Math.max(1, ...tableRows.map(tr => [...tr.children].reduce((sum, cell) => sum + Math.max(1, Number((cell as HTMLTableCellElement).colSpan || 1)), 0)))
@@ -882,7 +957,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
           const alignment = cellAlign === "center" ? "center" : cellAlign === "right" ? "right" : cellAlign === "justify" ? "both" : "left"
           cells.push(new TableCell({
             children: [new Paragraph({ children: runs.length ? runs : [new TextRun(cell.textContent ?? "")], alignment: alignment as any, spacing: { before: 0, after: 40 } })],
-            shading: cell.tagName.toLowerCase() === "th" ? { fill: theme.tableHeader.replace("#", "") } : undefined,
+            shading: !figureTable && cell.tagName.toLowerCase() === "th" ? { fill: theme.tableHeader.replace("#", "") } : undefined,
             columnSpan: span > 1 ? span : undefined,
             width: { size: columnWidth * span, type: WidthType.PERCENTAGE },
             margins: { top: 80, bottom: 80, left: 90, right: 90 },
@@ -894,7 +969,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
       if (rows.length) result.push(new Table({
         rows,
         width: { size: 100, type: WidthType.PERCENTAGE },
-        borders: Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map((edge) => [edge, { style: BorderStyle.SINGLE, size: 1, color: theme.tableBorder.replace("#", "") }])) as any,
+        borders: Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map((edge) => [edge, figureTable ? { style: BorderStyle.NONE, size: 0, color: "FFFFFF" } : { style: BorderStyle.SINGLE, size: 1, color: theme.tableBorder.replace("#", "") }])) as any,
       }))
     } else if (tag === "hr") result.push(new Paragraph({ text: " " }))
     else if (node.textContent?.trim()) result.push(new Paragraph({ text: node.textContent.trim() }))
@@ -1191,6 +1266,7 @@ async function exportPdf(
     'h3{font-size:' + (theme.headings.get(3)?.size ?? "13pt") + '}',
     "img{max-width:100%;height:auto;object-fit:contain;display:block;margin:10px auto}",
     'table{border-collapse:collapse;width:100%}td,th{border:1px solid ' + theme.tableBorder + ';padding:' + theme.tablePadding + '}th{background:' + theme.tableHeader + '}',
+    '.tdoc-export-figure,.tdoc-export-figure td,.tdoc-export-figure th{border:0!important;background:transparent!important;box-shadow:none!important}',
     "pre{white-space:pre-wrap;background:#f3f3f3;padding:8px}blockquote{border-left:3px solid #aaa;margin-left:0;padding-left:12px}",
     ".tdoc-export-break{break-before:page;page-break-before:always}",
     ".tdoc-export-toc{break-after:page;page-break-after:always}",
