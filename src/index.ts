@@ -80,7 +80,7 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
       // exported; virtual pages do not contain a source Markdown file.
       const documents: ExportDocument[] = (content as unknown[]).flatMap((entry) => {
         if (!Array.isArray(entry) || entry.length < 2) return []
-        const file = entry[1] as { data?: Record<string, any>; value?: unknown } | undefined
+        const file = entry[1] as { data?: Record<string, any>; value?: unknown; filePath?: string } | undefined
         if (!file || typeof file !== "object") return []
 
         const data = file.data ?? {}
@@ -97,7 +97,7 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
         // Match custom-explorer's displayName fallback: when the page title is
         // "index", show the original source filename rather than the slugified
         // segment. For folder index.md, the folder segment is its display name.
-        const sourcePath = String(data.filePath ?? data.relativePath ?? slug).replace(/\\/g, "/")
+        const sourcePath = String(file.filePath ?? data.filePath ?? data.relativePath ?? slug).replace(/\\/g, "/")
         const fileSegmentHint = path.posix.basename(sourcePath).replace(/\\.md$/i, "")
         const displayName = title.toLocaleLowerCase() === "index"
           ? (isIndex ? path.posix.basename(folder || slug) : fileSegmentHint)
