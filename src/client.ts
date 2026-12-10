@@ -25,7 +25,7 @@ declare global {
   }
 }
 
-type Doc = { slug: string; title: string; displayName?: string; folder: string; markdown: string; url: string; isIndex?: boolean; isDraft?: boolean; noteOrder?: number; folderOrder?: number }
+type Doc = { slug: string; title: string; displayName?: string; folderNames?: string[]; folder: string; markdown: string; url: string; isIndex?: boolean; isDraft?: boolean; noteOrder?: number; folderOrder?: number }
 type LinkContext = { selectedSlugs: Set<string>; bySlug: Map<string, Doc> }
 type Manifest = { version: 1; generatedAt: string; siteBaseUrl: string; documents: Doc[] }
 type ExportOptions = { images: boolean; toc: boolean }
@@ -395,13 +395,16 @@ function renderTree(root: HTMLElement, docs: Doc[]) {
   }
 
   const renderNode = (node: TreeNode): string => {
-    const children = [
-      ...[...node.docs].map(doc => ({ isFolder: false, name: doc.displayName ?? doc.title, order: doc.noteOrder, doc })),
-      ...[...node.folders.values()].map(folder => ({ isFolder: true, name: folder.displayName, order: folder.folderOrder, folder })),
+    type ChildEntry =
+      | { isFolder: false; name: string; order?: number; doc: Doc }
+      | { isFolder: true; name: string; order?: number; folder: TreeNode }
+    const children: ChildEntry[] = [
+      ...[...node.docs].map(doc => ({ isFolder: false as const, name: doc.displayName ?? doc.title, order: doc.noteOrder, doc })),
+      ...[...node.folders.values()].map(folder => ({ isFolder: true as const, name: folder.displayName, order: folder.folderOrder, folder })),
     ].sort(compare)
 
     return children.map(child => {
-      if (!child.isFolder && child.doc) {
+      if (!child.isFolder) {
         const doc = child.doc
         const id = idFor(doc.slug)
         return '<div class="tdoc-export-tree-row tdoc-export-file-row"><input type="checkbox" data-slug="' +
@@ -409,7 +412,7 @@ function renderTree(root: HTMLElement, docs: Doc[]) {
           '" class="tdoc-export-file-label">' + escapeHtml(doc.displayName ?? doc.title) + '</label></div>'
       }
 
-      const folder = child.folder!
+      const folder = child.folder
       const id = idFor("folder:" + folder.path)
       const indexSlug = folder.indexDoc && !folder.indexDoc.isDraft ? folder.indexDoc.slug : ""
       return '<div class="tdoc-export-folder" data-folder-node="' + escapeAttr(folder.path) +
