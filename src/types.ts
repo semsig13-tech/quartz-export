@@ -1,6 +1,8 @@
 export interface ExportDocument {
   slug: string
   title: string
+  /** Label shown in the site Explorer, including source-filename fallback. */
+  displayName?: string
   folder: string
   markdown: string
   /** Site-relative URL, including the Quartz baseUrl prefix. */
