@@ -40,6 +40,7 @@ type Theme = {
   tablePadding: string
 }
 
+let manifestBasePath = ""
 const config = window.__TDOC_EXPORT_CONFIG__
 if (config) void boot(config).catch(err => console.warn("TDOC Export disabled; site remains available.", err))
 
@@ -72,6 +73,14 @@ async function boot(cfg: NonNullable<typeof config>) {
       const response = await fetch(cfg.manifestPath)
       if (!response.ok) throw new Error(`Не удалось загрузить индекс документов: ${response.status}`)
       const manifest = await response.json() as Manifest
+      try {
+        const baseUrl = manifest.siteBaseUrl.startsWith("http")
+          ? manifest.siteBaseUrl
+          : "https://" + manifest.siteBaseUrl
+        manifestBasePath = new URL(baseUrl).pathname.replace(/\/+$/, "")
+      } catch {
+        manifestBasePath = ""
+      }
       if (cfg.mathCss && !document.querySelector(`link[href="${cfg.mathCss}"]`)) {
         const mathLink = document.createElement("link")
         mathLink.rel = "stylesheet"
@@ -672,7 +681,7 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
 function siteAssetPath(path: string, doc: Doc): string {
   const page = new URL(doc.url, location.origin)
   const baseSegments = page.pathname.split("/").filter(Boolean)
-  const basePrefix = baseSegments.length > 1 ? "/" + baseSegments[0] : ""
+  const basePrefix = manifestBasePath || (baseSegments.length > 1 ? "/" + baseSegments[0] : "")
   const normalized = path.replace(/^\/+/, "")
   return new URL((basePrefix || "") + "/" + normalized, location.origin).href
 }
@@ -920,7 +929,7 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
         let lastStatus = "network error"
         for (const candidate of candidates) {
           try {
-            const attempt = await fetch(candidate, { mode: "cors", credentials: "same-origin" })
+            const attempt = await fetch(candidate, { mode: "cors", credentials: "same-origin", cache: "no-store" })
             if (attempt.ok) { response = attempt; break }
             lastStatus = String(attempt.status)
           } catch (error) {
