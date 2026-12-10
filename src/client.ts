@@ -622,9 +622,18 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
   if (options.toc) {
     blocks.push(new Paragraph({ text: "Содержание", heading: HeadingLevel.HEADING_1 }))
     for (const doc of docs) {
-      blocks.push(new Paragraph({ children: [new TextRun({ text: doc.title, bold: true })], spacing: { after: 80 } }))
-      const headings = [...doc.markdown.matchAll(/^#{1,3}\s+(.+)$/gm)]
-      for (const match of headings) blocks.push(new Paragraph({ text: "  " + match[1].replace(/[#*_`]/g, ""), spacing: { after: 40 } }))
+      blocks.push(new Paragraph({
+        children: [new InternalHyperlink({ anchor: docAnchor(doc.slug), children: [new TextRun({ text: doc.title, bold: true, color: "0563C1", underline: {} })] })],
+        spacing: { after: 80 },
+      }))
+      const headings = [...doc.markdown.matchAll(/^#{1,3}\\s+(.+)$/gm)]
+      for (const match of headings) {
+        const headingText = match[1].replace(/[#*_\x60]/g, "").trim()
+        blocks.push(new Paragraph({
+          children: [new InternalHyperlink({ anchor: headingAnchor(doc.slug, headingText), children: [new TextRun({ text: "    " + headingText, color: "0563C1", underline: {} })] })],
+          spacing: { after: 40 },
+        }))
+      }
     }
     blocks.push(new Paragraph({ pageBreakBefore: true, text: "" }))
   }
