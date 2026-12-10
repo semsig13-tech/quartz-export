@@ -759,7 +759,7 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
           heading.textContent?.trim().toLocaleLowerCase() === doc.title.trim().toLocaleLowerCase()))
         .map(heading => ({
           title: heading.textContent?.trim() ?? "",
-          level: Math.min(Number(heading.tagName.slice(1)) + (multipleDocuments ? 1 : 0), 6),
+          level: Math.min(Number(heading.tagName.slice(1)) + 1, 6),
           href: heading.id || headingAnchor(doc.slug, heading.textContent ?? ""),
         }))
         .filter(entry => entry.title),
@@ -789,7 +789,7 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
       ],
       spacing: { before: 360, after: 200 },
     }))
-    blocks.push(...await htmlToDocxBlocks(html, doc, options.images, theme, multipleDocuments ? 1 : 0, true))
+    blocks.push(...await htmlToDocxBlocks(html, doc, options.images, theme, 1, true))
   }
 
   const docx = new Document({
@@ -832,7 +832,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
       result.push(new Paragraph({
         children: [new Bookmark({ id: node.id || idFor(doc.slug + headingText), children: [new TextRun(headingText)] })],
         heading: headingLevel(effectiveLevel),
-        spacing: { before: ptToTwip(parseFloat(theme.headings.get(level)?.before ?? "10")), after: ptToTwip(parseFloat(theme.headings.get(level)?.after ?? "6")) },
+        spacing: { before: ptToTwip(parseFloat(theme.headings.get(effectiveLevel)?.before ?? "10")), after: ptToTwip(parseFloat(theme.headings.get(effectiveLevel)?.after ?? "6")) },
       }))
     } else if (tag === "p" || tag === "blockquote" || tag === "pre") {
       const runs = await inlineRuns(node, doc, includeImages)
@@ -1090,7 +1090,6 @@ async function exportPdf(
   printWindow: Window,
   mathCssUrl?: string,
 ) {
-  const multipleDocuments = docs.length > 1
   const prepared = await Promise.all(docs.map(async (doc, index) => {
     const parsed = new DOMParser().parseFromString(await markdownHtml(doc, links), "text/html")
     const titleHeading = [...parsed.querySelectorAll<HTMLElement>("h1")].find(heading =>
@@ -1098,17 +1097,15 @@ async function exportPdf(
     )
     titleHeading?.remove()
 
-    if (multipleDocuments) {
-      for (const heading of [...parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")]) {
-        const level = Math.min(Number(heading.tagName.slice(1)) + 1, 6)
-        const replacement = parsed.createElement("h" + level)
-        for (const attribute of [...heading.attributes]) replacement.setAttribute(attribute.name, attribute.value)
-        replacement.innerHTML = heading.innerHTML
-        heading.replaceWith(replacement)
-      }
+    for (const heading of [...parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")]) {
+      const level = Math.min(Number(heading.tagName.slice(1)) + 1, 6)
+      const replacement = parsed.createElement("h" + level)
+      for (const attribute of [...heading.attributes]) replacement.setAttribute(attribute.name, attribute.value)
+      replacement.innerHTML = heading.innerHTML
+      heading.replaceWith(replacement)
     }
 
-    for (const image of [...parsed.querySelectorAll<HTMLImageElement>("img[src]")]) {
+    if (options.images) for (const image of [...parsed.querySelectorAll<HTMLImageElement>("img[src]")]) {
       const source = image.getAttribute("src") ?? ""
       try {
         let response: Response | undefined
