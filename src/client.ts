@@ -702,7 +702,10 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
   source = source.replace(/^\s*(?:publish|created|modified|published|noteOrder)\s*:\s*.*(?:\r?\n|$)/gim, "")
   source = source.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_all, label: string, rawHref: string) => {
     const href = rawHref.trim()
-    if (/^#tdoc-/.test(href)) return _all
+    // Links produced by resolveWikiTarget already contain final DOCX bookmark names.
+    // Do not reinterpret them as ordinary Markdown heading fragments: doing so hashes
+    // the bookmark name again and leaves Word unable to find the target.
+    if (/^#tdoc[_-]/i.test(href)) return _all
     if (/^#\^/.test(href)) return "[" + label + "](#" + blockAnchor(doc.slug, decodeURIComponent(href.slice(2))) + ")"
     if (/^#/.test(href)) return "[" + label + "](#" + headingAnchor(doc.slug, decodeURIComponent(href.slice(1))) + ")"
     if (/^(https?:|mailto:|tel:)/i.test(href) || /\.(?:png|jpe?g|gif|svg|webp|pdf|zip)(?:[?#]|$)/i.test(href)) return _all
