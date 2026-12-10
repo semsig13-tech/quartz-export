@@ -5,8 +5,8 @@ import { Math as DocxMath, MathRun } from "docx/math";
 const document = new Document({
   sections: [{
     children: [
-      new Paragraph({ children: [new Math({ children: [new MathRun("Iₚ = 1,2 · Iуст") ] })] }),
-      new Paragraph({ children: [new Math({ children: [new MathRun("U = √(3) · I · Z") ] })] }),
+      new Paragraph({ children: [new DocxMath({ children: [new MathRun("Iₚ = 1,2 · Iуст") ] })] }),
+      new Paragraph({ children: [new DocxMath({ children: [new MathRun("U = √(3) · I · Z") ] })] }),
     ],
   }],
 });
