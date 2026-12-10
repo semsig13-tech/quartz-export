@@ -5,7 +5,7 @@ import {
   ExternalHyperlink, InternalHyperlink, Bookmark,
 } from "docx"
 import katex from "katex"
-import { Math as DocxMath, MathRun } from "docx/math"
+import { Math as DocxMath, MathRun, MathFraction, MathRadical } from "docx/math"
 import html2canvas from "html2canvas"
 
 declare global {
@@ -526,6 +526,15 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
     })
   let html = await marked.parse(source, { gfm: true, breaks: false })
   const parsed = new DOMParser().parseFromString(html, "text/html")
+  // Final sanitation: block references are navigation metadata, never visible prose.
+  const textWalker = parsed.createTreeWalker(parsed.body, NodeFilter.SHOW_TEXT)
+  const textNodes: Text[] = []
+  while (textWalker.nextNode()) textNodes.push(textWalker.currentNode as Text)
+  for (const textNode of textNodes) {
+    const parent = textNode.parentElement
+    if (parent?.closest("code,pre,script,style")) continue
+    textNode.textContent = (textNode.textContent ?? "").replace(/[ \\t]+\\^[A-Za-z0-9_-]+(?=\\s*$)/g, "")
+  }
   parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6").forEach(heading => {
     heading.id = headingAnchor(doc.slug, heading.textContent ?? "")
   })
@@ -654,6 +663,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
           ...(runs.length ? runs : [new TextRun(node.textContent ?? "")]),
         ],
         indent: tag === "blockquote" ? { left: 500 } : undefined,
+        alignment: node.querySelector("img") ? "center" : undefined,
         spacing: { after: 120 },
       }))
     } else if (tag === "ul" || tag === "ol") {
@@ -710,8 +720,8 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean): Prom
     if (current.classList.contains("katex")) {
       const annotation = current.querySelector('annotation[encoding="application/x-tex"]')
       const latex = annotation?.textContent?.trim() || current.textContent?.trim() || ""
-      const mathText = latexToWordMath(latex)
-      if (mathText) runs.push(new DocxMath({ children: [new MathRun(mathText)] }))
+      const mathParts = latexToMathComponents(latex)
+      if (mathParts.length) runs.push(new DocxMath({ children: mathParts }))
       return
     }
     if (tag === "a") {
@@ -771,6 +781,63 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean): Prom
   }
   for (const child of [...node.childNodes]) await visit(child)
   return runs
+}
+
+function latexToMathComponents(source: string): any[] {
+  const commands: Record<string,string> = {
+    alpha:"α", beta:"β", gamma:"γ", delta:"δ", epsilon:"ε", theta:"θ", lambda:"λ",
+    mu:"μ", pi:"π", rho:"ρ", sigma:"σ", phi:"φ", omega:"ω", Gamma:"Γ", Delta:"Δ",
+    Theta:"Θ", Lambda:"Λ", Pi:"Π", Sigma:"Σ", Phi:"Φ", Omega:"Ω",
+    cdot:"·", times:"×", div:"÷", pm:"±", mp:"∓", leq:"≤", geq:"≥",
+    neq:"≠", approx:"≈", infty:"∞", to:"→", rightarrow:"→", leftarrow:"←", degree:"°"
+  }
+  let i = 0
+  const readGroup = (): string => {
+    while (/\\s/.test(source[i] ?? "")) i++
+    if (source[i] !== "{") return readAtom()
+    i++
+    const start = i
+    let depth = 1
+    while (i < source.length && depth) {
+      if (source[i] === "{") depth++
+      else if (source[i] === "}") depth--
+      i++
+    }
+    return source.slice(start, Math.max(start, i - 1))
+  }
+  const readAtom = (): string => {
+    if (source[i] === "{") return readGroup()
+    if (source[i] === "\\\\") { i++; const m=source.slice(i).match(/^[A-Za-z]+/); if(m){i+=m[0].length;return commands[m[0]] ?? m[0]} }
+    return source[i++] ?? ""
+  }
+  const parse = (input: string): any[] => {
+    const saved=source, savedI=i
+    source=input; i=0
+    const out:any[]=[]
+    let plain=""
+    const flush=()=>{if(plain){out.push(new MathRun(latexToWordMath(plain)));plain=""}}
+    while(i<source.length){
+      if(source[i]==="\\\\"){
+        const m=source.slice(i).match(/^\\\\([A-Za-z]+)/)
+        if(m && m[1]==="frac"){
+          flush(); i+=m[0].length
+          const numerator=parse(readGroup()), denominator=parse(readGroup())
+          out.push(new MathFraction({numerator,denominator})); continue
+        }
+        if(m && m[1]==="sqrt"){
+          flush(); i+=m[0].length
+          const radicand=parse(readGroup())
+          out.push(new MathRadical({children:radicand})); continue
+        }
+        if(m){i+=m[0].length;plain+=commands[m[1]] ?? m[1];continue}
+      }
+      plain+=source[i++]
+    }
+    flush()
+    source=saved; i=savedI
+    return out
+  }
+  return parse(source)
 }
 
 function latexToWordMath(source: string): string {
@@ -845,12 +912,16 @@ async function exportPdf(docs: Doc[], options: ExportOptions, theme: Theme, link
     h1{font-size:${theme.headings.get(1)?.size ?? "20pt"};color:${theme.headings.get(1)?.color ?? "#26384A"}}
     h2{font-size:${theme.headings.get(2)?.size ?? "16pt"};color:${theme.headings.get(2)?.color ?? "#365B78"}}
     h3{font-size:${theme.headings.get(3)?.size ?? "13pt"}}
-    img{max-width:100%;height:auto;object-fit:contain}
+    img{max-width:100%;height:auto;object-fit:contain;display:block;margin:10px auto}
+    .katex{white-space:normal}
+    .katex-mathml{display:none!important}
     table{border-collapse:collapse;width:100%}td,th{border:1px solid ${theme.tableBorder};padding:${theme.tablePadding}}th{background:${theme.tableHeader}}
     pre{white-space:pre-wrap;background:#f3f3f3;padding:8px}blockquote{border-left:3px solid #aaa;margin-left:0;padding-left:12px}
     .tdoc-export-break{break-before:page;page-break-before:always}.tdoc-export-toc{break-after:page;page-break-after:always}
     a{color:inherit;text-decoration:underline}
     tr,img,pre{break-inside:avoid}
+    @media print{.katex-mathml{display:none!important}.katex-html{display:inline!important}}
+    
   `
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(makeFilename(docs,"pdf"))}</title><style>${css}</style></head><body>${contents}${pages.join("")}<script>
     window.addEventListener("load", async () => {
