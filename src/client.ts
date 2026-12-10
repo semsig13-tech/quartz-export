@@ -1,7 +1,7 @@
 import { marked } from "marked"
 import {
   Document, Packer, Paragraph, TextRun, HeadingLevel,
-  ImageRun, Table, TableRow, TableCell, WidthType, BorderStyle,
+  ImageRun, Table, TableRow, TableCell, WidthType, BorderStyle, TableOfContents,
   ExternalHyperlink, InternalHyperlink, Bookmark,
 } from "docx"
 import katex from "katex"
@@ -25,7 +25,7 @@ declare global {
   }
 }
 
-type Doc = { slug: string; title: string; folder: string; markdown: string; url: string; isIndex?: boolean; isDraft?: boolean; noteOrder?: number; folderOrder?: number }
+type Doc = { slug: string; title: string; displayName?: string; folder: string; markdown: string; url: string; isIndex?: boolean; isDraft?: boolean; noteOrder?: number; folderOrder?: number }
 type LinkContext = { selectedSlugs: Set<string>; bySlug: Map<string, Doc> }
 type Manifest = { version: 1; generatedAt: string; siteBaseUrl: string; documents: Doc[] }
 type ExportOptions = { images: boolean; toc: boolean }
@@ -176,8 +176,9 @@ function injectStyles() {
     .tdoc-export-muted{opacity:.72;font-size:.86rem}
     .tdoc-export-footer{display:flex;justify-content:space-between;gap:.8rem;align-items:center;
       flex-wrap:wrap;margin-top:1rem}
-    .tdoc-export-close{float:right;border:0;background:transparent;color:var(--dark);
-      font-size:1.4rem;cursor:pointer}
+    .tdoc-export-close{float:right;display:grid;place-items:center;width:36px;height:36px;
+      border:0;background:transparent;color:var(--dark);font-size:2rem;line-height:1;
+      font-weight:400;cursor:pointer}
     .tdoc-export-status{min-height:1.3em;margin-top:.6rem;color:#33856E;font-size:.9rem}
     /* Consistent accent color for plugin actions and selection states. */
     .tdoc-export-dialog{--tdoc-export-accent:#33856E}
@@ -368,7 +369,7 @@ function renderTree(root: HTMLElement, docs: Doc[]) {
   const renderNode = (node: TreeNode): string => {
     const folders = [...node.folders.values()].sort((a,b)=>compare({isFolder:true,name:a.indexDoc && a.indexDoc.title.toLowerCase()!=="index"?a.indexDoc.title:a.name,order:a.folderOrder},{isFolder:true,name:b.indexDoc && b.indexDoc.title.toLowerCase()!=="index"?b.indexDoc.title:b.name,order:b.folderOrder}))
     const files = [...node.docs].sort((a,b)=>compare({isFolder:false,name:a.title,order:a.noteOrder},{isFolder:false,name:b.title,order:b.noteOrder}))
-    const fileHtml = files.map(doc => { const id=idFor(doc.slug); return '<div class="tdoc-export-tree-row tdoc-export-file-row"><input type="checkbox" data-slug="' + escapeAttr(doc.slug) + '" id="' + id + '"><label for="' + id + '" class="tdoc-export-file-label">' + escapeHtml(doc.title) + '</label></div>' }).join("")
+    const fileHtml = files.map(doc => { const id=idFor(doc.slug); return '<div class="tdoc-export-tree-row tdoc-export-file-row"><input type="checkbox" data-slug="' + escapeAttr(doc.slug) + '" id="' + id + '"><label for="' + id + '" class="tdoc-export-file-label">' + escapeHtml(doc.displayName ?? doc.title) + '</label></div>' }).join("")
     const folderHtml = folders.map(folder => {
       const id=idFor("folder:"+folder.path), title=folder.indexDoc && folder.indexDoc.title.toLowerCase()!=="index" ? folder.indexDoc.title : folder.name, indexSlug=folder.indexDoc && !folder.indexDoc.isDraft ? folder.indexDoc.slug : ""
       return '<div class="tdoc-export-folder" data-folder-node="' + escapeAttr(folder.path) + '"><div class="tdoc-export-tree-row"><input type="checkbox" data-folder="' + escapeAttr(folder.path) + '" ' + (indexSlug ? 'data-index-slug="' + escapeAttr(indexSlug) + '"' : "") + ' id="' + id + '"><button class="tdoc-export-disclosure" type="button" aria-label="Свернуть папку" aria-expanded="true">⌄</button><label for="' + id + '" class="tdoc-export-folder-label">' + escapeHtml(title) + '</label></div><div class="tdoc-export-children">' + renderNode(folder) + '</div></div>'
@@ -472,6 +473,7 @@ function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   const base = doc.slug.includes("/") ? doc.slug.slice(0, doc.slug.lastIndexOf("/") + 1) : ""
   const clean = (value: string) => normalizeSlug(value.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\.md$/i, ""))
   const candidates = [clean(path), clean(base + path), clean(path.split("/").pop() ?? path)]
+  if (path && !/\/index$/i.test(path) && !/\.md$/i.test(path)) candidates.unshift(clean(path + "/index"), clean(base + path + "/index"))
   let resolved = candidates.map(candidate => links.bySlug.get(candidate)).find(Boolean)
   if (!resolved) {
     const wanted = clean(path.split("/").pop() ?? path)
@@ -524,7 +526,7 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
     if (/^#\^/.test(href)) return "[" + label + "](#" + blockAnchor(doc.slug, decodeURIComponent(href.slice(2))) + ")"
     if (/^#/.test(href)) return "[" + label + "](#" + headingAnchor(doc.slug, decodeURIComponent(href.slice(1))) + ")"
     if (/^(https?:|mailto:|tel:)/i.test(href) || /\.(?:png|jpe?g|gif|svg|webp|pdf|zip)(?:[?#]|$)/i.test(href)) return _all
-    if (/\.md(?:#|$)/i.test(href) || (!/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith("/"))) {
+    if (/\.md(?:#|$)/i.test(href) || (!/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith("/") && !/^(?:#|\?|\/)/.test(href))) {
       const [path, fragment] = href.split("#", 2)
       const resolved = resolveWikiTarget(path, doc, links)
       return "[" + label + "](" + resolved + (fragment ? "#" + encodeURIComponent(fragment) : "") + ")"
@@ -593,10 +595,9 @@ function resolveAssetUrl(source: string, doc: Doc): string {
   const pageUrl = new URL(doc.url, location.origin)
   const pathOnly = cleaned.split(/[?#]/, 1)[0].replace(/^\/+/, "")
   const normalized = pathOnly.replace(/^content\//i, "")
-  if (/^(media|files|static)\//i.test(normalized)) return siteAssetPath(normalized.replace(/^media\//i, "Media/"), doc)
+  if (/^(media|Media|files|static)\//i.test(normalized)) return siteAssetPath(normalized, doc)
   return new URL(cleaned, pageUrl).href
 }
-
 /**
  * Resolve the exact path authored in Markdown first. For Obsidian attachments,
  * also try that same relative path under content/media; never fall back to a
@@ -604,20 +605,28 @@ function resolveAssetUrl(source: string, doc: Doc): string {
  */
 function resolveAssetCandidates(source: string, doc: Doc): string[] {
   const cleaned = source.trim().replace(/^<|>$/g, "").replace(/\\/g, "/")
-  if (/^(https?:|data:|blob:)/i.test(cleaned)) return [cleaned]
   const pageUrl = new URL(doc.url, location.origin)
-  const pathOnly = cleaned.split(/[?#]/, 1)[0].replace(/^\/+/, "")
+  let pathValue = cleaned
+  if (/^https?:/i.test(cleaned)) {
+    const parsed = new URL(cleaned)
+    if (parsed.origin !== location.origin) return [cleaned]
+    pathValue = decodeURIComponent(parsed.pathname)
+    const pageSegments = pageUrl.pathname.split("/").filter(Boolean)
+    const basePrefix = pageSegments.length > 1 ? "/" + pageSegments[0] : ""
+    if (basePrefix && pathValue.startsWith(basePrefix + "/")) pathValue = pathValue.slice(basePrefix.length + 1)
+    else pathValue = pathValue.replace(/^\/+/, "")
+  } else if (/^(data:|blob:)/i.test(cleaned)) {
+    return [cleaned]
+  }
+  const pathOnly = pathValue.split(/[?#]/, 1)[0].replace(/^\/+/, "")
   const normalized = pathOnly.replace(/^content\//i, "")
   const candidates: string[] = []
-  if (/^(https?:|data:|blob:)/i.test(cleaned)) return [cleaned]
   if (/^(media|Media|files|static)\//i.test(normalized)) {
-    // Preserve the published directory case first; try the alternate media
-    // spelling only as a fallback because Quartz deployments are case-sensitive.
     candidates.push(siteAssetPath(normalized, doc))
     if (/^media\//i.test(normalized)) candidates.push(siteAssetPath(normalized.replace(/^media\//i, "Media/"), doc))
     if (/^Media\//i.test(normalized)) candidates.push(siteAssetPath(normalized.replace(/^Media\//i, "media/"), doc))
   } else {
-    candidates.push(new URL(cleaned, pageUrl).href)
+    candidates.push(new URL(pathValue, pageUrl).href)
     candidates.push(siteAssetPath("media/" + normalized, doc))
     candidates.push(siteAssetPath("Media/" + normalized, doc))
   }
@@ -627,21 +636,13 @@ function resolveAssetCandidates(source: string, doc: Doc): string[] {
 async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext) {
   const blocks: any[] = []
   if (options.toc) {
+    // A real Word TOC field, populated from Heading 1–3 styles. In Word,
+    // users can refresh entries and page numbers via References → Update Table.
     blocks.push(new Paragraph({ text: "Содержание", heading: HeadingLevel.HEADING_1 }))
-    for (const doc of docs) {
-      blocks.push(new Paragraph({
-        children: [new InternalHyperlink({ anchor: docAnchor(doc.slug), children: [new TextRun({ text: doc.title, bold: true, color: "0563C1", underline: {} })] })],
-        spacing: { after: 80 },
-      }))
-      const headings = [...doc.markdown.matchAll(/^#{1,3}\\s+(.+)$/gm)]
-      for (const match of headings) {
-        const headingText = match[1].replace(/[#*_\x60]/g, "").trim()
-        blocks.push(new Paragraph({
-          children: [new InternalHyperlink({ anchor: headingAnchor(doc.slug, headingText), children: [new TextRun({ text: "    " + headingText, color: "0563C1", underline: {} })] })],
-          spacing: { after: 40 },
-        }))
-      }
-    }
+    blocks.push(new TableOfContents("Содержание", {
+      hyperlink: true,
+      headingStyleRange: "1-3",
+    }))
     blocks.push(new Paragraph({ pageBreakBefore: true, text: "" }))
   }
   for (let index = 0; index < docs.length; index++) {
@@ -818,97 +819,103 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean): Prom
 }
 
 function latexToMathComponents(source: string): any[] {
-  const commands: Record<string, string> = {
-    alpha:"α", beta:"β", gamma:"γ", delta:"δ", epsilon:"ε", theta:"θ", lambda:"λ",
-    mu:"μ", pi:"π", rho:"ρ", sigma:"σ", phi:"φ", omega:"ω", Gamma:"Γ", Delta:"Δ",
-    Theta:"Θ", Lambda:"Λ", Pi:"Π", Sigma:"Σ", Phi:"Φ", Omega:"Ω",
-    cdot:"·", times:"×", div:"÷", pm:"±", mp:"∓", leq:"≤", geq:"≥",
-    neq:"≠", approx:"≈", infty:"∞", to:"→", rightarrow:"→", leftarrow:"←", degree:"°"
-  }
-  const parse = (input: string): any[] => {
-    let index = 0
-    const output: any[] = []
-    let plain = ""
-    const flush = () => {
-      if (plain) {
-        output.push(new MathRun(latexToWordMath(plain)))
-        plain = ""
-      }
-    }
-    const readGroup = (): string => {
-      while (/\s/.test(input[index] ?? "")) index++
-      if (input[index] !== "{") return readAtom()
-      index++
-      const start = index
-      let depth = 1
-      while (index < input.length && depth > 0) {
-        if (input[index] === "{") depth++
-        else if (input[index] === "}") depth--
-        index++
-      }
-      return input.slice(start, depth === 0 ? index - 1 : index)
-    }
-    const readAtom = (): string => {
-      if (input[index] === "{") return readGroup()
-      if (input[index] === "\\") {
-        index++
-        const command = input.slice(index).match(/^[A-Za-z]+/)
-        if (command) {
-          index += command[0].length
-          return commands[command[0]] ?? command[0]
-        }
-      }
-      return input[index++] ?? ""
-    }
-    while (index < input.length) {
-      if (input[index] === "\\") {
-        const command = input.slice(index).match(/^\\([A-Za-z]+)/)
-        if (command && command[1] === "frac") {
-          flush()
-          index += command[0].length
-          const numerator = parse(readGroup())
-          const denominator = parse(readGroup())
-          output.push(new MathFraction({ numerator, denominator }))
-          continue
-        }
-        if (command && command[1] === "sqrt") {
-          flush()
-          index += command[0].length
-          const radicand = parse(readGroup())
-          output.push(new MathRadical({ children: radicand }))
-          continue
-        }
-        if (command) {
-          index += command[0].length
-          plain += commands[command[1]] ?? command[1]
-          continue
-        }
-      }
-      plain += input[index++]
-    }
-    flush()
-    return output
-  }
-  return parse(source)
+  // Editable Office Math text is reliable inside Word table cells and keeps
+  // engineering fractions in the expected Uном/√(3) notation.
+  return [new MathRun(latexToWordMath(source))]
 }
 
 function latexToWordMath(source: string): string {
-  const greek: Record<string,string> = { alpha:"α", beta:"β", gamma:"γ", delta:"δ", epsilon:"ε", theta:"θ", lambda:"λ", mu:"μ", pi:"π", rho:"ρ", sigma:"σ", phi:"φ", omega:"ω", Gamma:"Γ", Delta:"Δ", Theta:"Θ", Lambda:"Λ", Pi:"Π", Sigma:"Σ", Phi:"Φ", Omega:"Ω" }
-  const symbols: Record<string,string> = { cdot:"·", times:"×", div:"÷", pm:"±", mp:"∓", leq:"≤", geq:"≥", neq:"≠", approx:"≈", infty:"∞", to:"→", rightarrow:"→", leftarrow:"←", degree:"°", sum:"∑", int:"∫" }
-  // Expand structural commands before replacing generic LaTeX commands.
-  let value = source
-    .replace(/\\left\s*/g, "")
-    .replace(/\\right\s*/g, "")
-    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "$1⁄$2")
-    .replace(/\\sqrt\{([^{}]+)\}/g, "√($1)")
-    .replace(/\\mathrm\{([^{}]+)\}|\\mathbf\{([^{}]+)\}|\\text\{([^{}]+)\}|\\operatorname\{([^{}]+)\}/g,
-      (_all, a: string, b: string, c: string, d: string) => a ?? b ?? c ?? d ?? "")
-  value = value.replace(/\\([A-Za-z]+)/g, (_all, name: string) => greek[name] ?? symbols[name] ?? name)
-  const sub: Record<string,string> = { "0":"₀","1":"₁","2":"₂","3":"₃","4":"₄","5":"₅","6":"₆","7":"₇","8":"₈","9":"₉","+":"₊","-":"₋","i":"ᵢ","n":"ₙ","p":"ₚ","t":"ₜ","a":"ₐ","e":"ₑ","k":"ₖ","m":"ₘ" }
-  const sup: Record<string,string> = { "0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹","+":"⁺","-":"⁻","n":"ⁿ","i":"ⁱ" }
-  value = value.replace(/_\{([^{}]+)\}|_([A-Za-z0-9+-])/g, (_m, group: string, single: string) => [...(group ?? single)].map(ch => sub[ch] ?? ch).join(""))
-  value = value.replace(/\^\{([^{}]+)\}|\^([A-Za-z0-9+-])/g, (_m, group: string, single: string) => [...(group ?? single)].map(ch => sup[ch] ?? ch).join(""))
-  return value.replace(/[{}]/g, "").replace(/\\,/g, " ").trim()
+  const greek: Record<string, string> = {
+    alpha:"α", beta:"β", gamma:"γ", delta:"δ", epsilon:"ε", theta:"θ",
+    lambda:"λ", mu:"μ", pi:"π", rho:"ρ", sigma:"σ", phi:"φ", omega:"ω",
+    Gamma:"Γ", Delta:"Δ", Theta:"Θ", Lambda:"Λ", Pi:"Π", Sigma:"Σ",
+    Phi:"Φ", Omega:"Ω",
+  }
+  const symbols: Record<string, string> = {
+    cdot:"·", times:"×", div:"÷", pm:"±", mp:"∓", leq:"≤", geq:"≥",
+    neq:"≠", approx:"≈", infty:"∞", to:"→", rightarrow:"→",
+    leftarrow:"←", degree:"°", sum:"∑", int:"∫", partial:"∂",
+  }
+  const sub: Record<string, string> = {
+    "0":"₀","1":"₁","2":"₂","3":"₃","4":"₄","5":"₅","6":"₆","7":"₇","8":"₈","9":"₉",
+    "+":"₊","-":"₋","i":"ᵢ","n":"ₙ","p":"ₚ","t":"ₜ","a":"ₐ","e":"ₑ","k":"ₖ","m":"ₘ",
+    "o":"ₒ","u":"ᵤ","x":"ₓ",
+  }
+  const sup: Record<string, string> = {
+    "0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹",
+    "+":"⁺","-":"⁻","n":"ⁿ","i":"ⁱ",
+  }
+  const readGroup = (input: string, start: number): [string, number] => {
+    let i = start
+    while (/\s/.test(input[i] ?? "")) i++
+    if (input[i] !== "{") {
+      if (input[i] === "\\") {
+        const command = input.slice(i + 1).match(/^[A-Za-z]+/)
+        return command ? [input.slice(i, i + 1 + command[0].length), i + 1 + command[0].length] : [input[i] ?? "", i + 1]
+      }
+      return [input[i] ?? "", i + 1]
+    }
+    const begin = ++i
+    let depth = 1
+    while (i < input.length && depth) {
+      if (input[i] === "{") depth++
+      else if (input[i] === "}") depth--
+      i++
+    }
+    return [input.slice(begin, depth ? i : i - 1), i]
+  }
+  const convert = (input: string): string => {
+    let out = ""
+    for (let i = 0; i < input.length;) {
+      if (input[i] === "\\") {
+        const match = input.slice(i + 1).match(/^[A-Za-z]+/)
+        if (!match) { out += input[i + 1] ?? ""; i += 2; continue }
+        const command = match[0]
+        i += command.length + 1
+        if (command === "left" || command === "right") continue
+        if (command === "frac") {
+          const [numerator, next] = readGroup(input, i)
+          const [denominator, after] = readGroup(input, next)
+          out += convert(numerator) + "/" + convert(denominator)
+          i = after
+          continue
+        }
+        if (command === "sqrt") {
+          const [radicand, next] = readGroup(input, i)
+          out += "√(" + convert(radicand) + ")"
+          i = next
+          continue
+        }
+        if (["mathrm","mathbf","text","operatorname","mathit","mathsf"].includes(command)) {
+          const [content, next] = readGroup(input, i)
+          out += convert(content)
+          i = next
+          continue
+        }
+        out += greek[command] ?? symbols[command] ?? command
+        continue
+      }
+      if (input[i] === "_" || input[i] === "^") {
+        const isSub = input[i] === "_"
+        const [part, next] = readGroup(input, i + 1)
+        const map = isSub ? sub : sup
+        out += [...convert(part)].map(ch => map[ch] ?? ch).join("")
+        i = next
+        continue
+      }
+      if (input[i] === "{") {
+        const [part, next] = readGroup(input, i)
+        out += convert(part)
+        i = next
+        continue
+      }
+      if (input[i] === "}") { i++; continue }
+      if (input[i] === "~") { out += " "; i++; continue }
+      out += input[i++]
+    }
+    return out
+  }
+  return convert(source.replace(/\\,/g, " ").replace(/\\;/g, " ").replace(/\\!/g, "").trim())
 }
 async function imageDimensions(bytes: Uint8Array, mime: string): Promise<{ width: number; height: number }> {
   const blob = new Blob([bytes.slice().buffer as ArrayBuffer], { type: mime })
