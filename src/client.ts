@@ -475,11 +475,13 @@ function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   let resolved = candidates.map(candidate => links.bySlug.get(candidate)).find(Boolean)
   if (!resolved) {
     const wanted = clean(path.split("/").pop() ?? path)
-    resolved = [...links.bySlug.values()].find(item =>
-      clean(item.slug) === wanted ||
-      clean(item.title) === wanted ||
-      clean(item.slug.split("/").pop() ?? item.slug) === wanted
-    )
+    resolved = [...links.bySlug.values()].find(item => {
+      const slug = clean(item.slug)
+      const title = clean(item.title)
+      const basename = clean(item.slug.split("/").pop() ?? item.slug)
+      return slug === wanted || title === wanted || basename === wanted ||
+        slug.endsWith("/" + wanted) || title.endsWith(wanted) || basename.endsWith(wanted)
+    })
   }
   const heading = rawHeading?.trim()
   if (resolved) {
@@ -606,13 +608,18 @@ function resolveAssetCandidates(source: string, doc: Doc): string[] {
   const pageUrl = new URL(doc.url, location.origin)
   const pathOnly = cleaned.split(/[?#]/, 1)[0].replace(/^\/+/, "")
   const normalized = pathOnly.replace(/^content\//i, "")
-  const candidates: string[] = [resolveAssetUrl(cleaned, doc)]
-  if (/^(media|files|static)\//i.test(normalized)) {
-    candidates.push(siteAssetPath(normalized.replace(/^media\//i, "Media/"), doc))
+  const candidates: string[] = []
+  if (/^(https?:|data:|blob:)/i.test(cleaned)) return [cleaned]
+  if (/^(media|Media|files|static)\//i.test(normalized)) {
+    // Preserve the published directory case first; try the alternate media
+    // spelling only as a fallback because Quartz deployments are case-sensitive.
+    candidates.push(siteAssetPath(normalized, doc))
+    if (/^media\//i.test(normalized)) candidates.push(siteAssetPath(normalized.replace(/^media\//i, "Media/"), doc))
+    if (/^Media\//i.test(normalized)) candidates.push(siteAssetPath(normalized.replace(/^Media\//i, "media/"), doc))
   } else {
-    // Preserve all path segments from the Markdown/Obsidian target.
-    const attachmentPath = normalized.includes("/") ? normalized : normalized
-    candidates.push(siteAssetPath("Media/" + attachmentPath, doc))
+    candidates.push(new URL(cleaned, pageUrl).href)
+    candidates.push(siteAssetPath("media/" + normalized, doc))
+    candidates.push(siteAssetPath("Media/" + normalized, doc))
   }
   return [...new Set(candidates)]
 }
@@ -924,6 +931,9 @@ async function exportPdf(docs: Doc[], options: ExportOptions, theme: Theme, link
     : ""
   const pages = await Promise.all(docs.map(async (doc, index) => {
     const parsed = new DOMParser().parseFromString(await markdownHtml(doc, links), "text/html")
+    // MathML is the accessible text alternative; remove it from the PDF's
+    // visible/text layer so each KaTeX formula is emitted only once.
+    parsed.querySelectorAll(".katex-mathml").forEach(node => node.remove())
     for (const image of [...parsed.querySelectorAll<HTMLImageElement>("img[src]")]) {
       const source = image.getAttribute("src") ?? ""
       try {
@@ -951,9 +961,10 @@ async function exportPdf(docs: Doc[], options: ExportOptions, theme: Theme, link
       <h1 id="${docAnchor(doc.slug)}">${escapeHtml(doc.title)}</h1>${parsed.body.innerHTML}</section>`
   }))
   const css = `
-    @page{size:A4;margin:${theme.margins[0]}mm ${theme.margins[1]}mm ${theme.margins[2]}mm ${theme.margins[3]}mm}
+    @page{size:A4;margin:0}
     *{box-sizing:border-box}
-    body{color:${theme.color};font-family:"${theme.font}",Arial,sans-serif;font-size:${theme.fontSize};line-height:1.5}
+    html,body{margin:0;padding:0}
+    body{padding:${theme.margins[0]}mm ${theme.margins[1]}mm ${theme.margins[2]}mm ${theme.margins[3]}mm;color:${theme.color};font-family:"${theme.font}",Arial,sans-serif;font-size:${theme.fontSize};line-height:1.5}
     h1{font-size:${theme.headings.get(1)?.size ?? "20pt"};color:${theme.headings.get(1)?.color ?? "#26384A"}}
     h2{font-size:${theme.headings.get(2)?.size ?? "16pt"};color:${theme.headings.get(2)?.color ?? "#365B78"}}
     h3{font-size:${theme.headings.get(3)?.size ?? "13pt"}}
