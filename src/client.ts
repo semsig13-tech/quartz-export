@@ -470,15 +470,24 @@ function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   const [rawPath, rawHeading] = target.split("#", 2)
   const path = rawPath.trim() || doc.slug
   const base = doc.slug.includes("/") ? doc.slug.slice(0, doc.slug.lastIndexOf("/") + 1) : ""
-  const candidates = [normalizeSlug(path), normalizeSlug(base + path), normalizeSlug(path.replace(/\.md$/i, ""))]
-  const resolved = candidates.map(candidate => links.bySlug.get(candidate)).find(Boolean)
+  const clean = (value: string) => normalizeSlug(value.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\.md$/i, ""))
+  const candidates = [clean(path), clean(base + path), clean(path.split("/").pop() ?? path)]
+  let resolved = candidates.map(candidate => links.bySlug.get(candidate)).find(Boolean)
+  if (!resolved) {
+    const wanted = clean(path.split("/").pop() ?? path)
+    resolved = [...links.bySlug.values()].find(item =>
+      clean(item.slug) === wanted ||
+      clean(item.title) === wanted ||
+      clean(item.slug.split("/").pop() ?? item.slug) === wanted
+    )
+  }
   const heading = rawHeading?.trim()
   if (resolved) {
     const anchor = heading ? (heading.startsWith("^") ? blockAnchor(resolved.slug, heading) : headingAnchor(resolved.slug, heading)) : docAnchor(resolved.slug)
     if (links.selectedSlugs.has(normalizeSlug(resolved.slug))) return "#" + anchor
     return new URL(resolved.url, location.origin).href + (heading ? "#" + (heading.startsWith("^") ? heading.slice(1) : headingKey(heading)) : "")
   }
-  const sitePath = path.replace(/\.md$/i, "")
+  const sitePath = path.replace(/\.md$/i, "").replace(/\s+/g, "-")
   return new URL(sitePath + (heading ? "#" + (heading.startsWith("^") ? heading.slice(1) : headingKey(heading)) : ""), new URL(doc.url, location.origin)).href
 }
 async function markdownHtml(doc: Doc, links: LinkContext) {
@@ -499,9 +508,14 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
     (_all, target: string, alt?: string) => "![" + (alt ?? target.trim()) + "](" + resolveAssetUrl(target.trim(), doc) + ")")
   source = source.replace(/(?<!!)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_all, target: string, alias?: string) => {
     const href = resolveWikiTarget(target, doc, links)
-    const label = alias?.trim() || target.split("#").pop()?.trim() || target.split("/").pop() || target
+    const cleanTarget = target.split("#").pop()?.split("/").pop()?.trim() || target.trim()
+    const label = (alias?.trim() || cleanTarget).replace(/\\/g, "")
     return "[" + label + "](" + href + ")"
   })
+  // Obsidian ==highlight== is unsupported in Word/PDF; retain only its text.
+  source = source.replace(/==([^=\n]+)==/g, "$1")
+  // Strip metadata accidentally stored as visible body text.
+  source = source.replace(/^\s*(?:publish|created|modified|published|noteOrder)\s*:\s*.*(?:\r?\n|$)/gim, "")
   source = source.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_all, label: string, rawHref: string) => {
     const href = rawHref.trim()
     if (/^#tdoc-/.test(href)) return _all
@@ -539,6 +553,10 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
     heading.id = headingAnchor(doc.slug, heading.textContent ?? "")
   })
   parsed.querySelectorAll(".article-meta,.content-meta,.page-meta,.metadata,.publish-date,.modified-date,[data-page-metadata]").forEach(node => node.remove())
+  parsed.querySelectorAll("p,li,td,th").forEach(node => {
+    const text = node.textContent?.trim() ?? ""
+    if (/^(publish|created|modified|published|noteOrder)\s*:/i.test(text)) node.remove()
+  })
   parsed.body.querySelector("h1")?.setAttribute("data-tdoc-doc-anchor", docAnchor(doc.slug))
   parsed.querySelectorAll<HTMLElement>("span[data-tdoc-block]").forEach(marker => {
     const blockId = marker.dataset.tdocBlock ?? ""
