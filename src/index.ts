@@ -94,11 +94,21 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
 
         const title = String(frontmatter.title ?? data.title ?? path.posix.basename(slug))
         const folder = path.posix.dirname(slug) === "." ? "" : path.posix.dirname(slug)
+        // Match custom-explorer's displayName fallback: when the page title is
+        // "index", show the original source filename rather than the slugified
+        // segment. For folder index.md, the folder segment is its display name.
+        const sourcePath = String(data.filePath ?? data.relativePath ?? slug).replace(/\\/g, "/")
+        const fileSegmentHint = path.posix.basename(sourcePath).replace(/\\.md$/i, "")
+        const displayName = title.toLocaleLowerCase() === "index"
+          ? (isIndex ? path.posix.basename(folder || slug) : fileSegmentHint)
+          : title
         const rawMarkdown = typeof file.value === "string" ? file.value : String(file.value ?? "")
         const markdown = isDraft && isIndex && !options.includeDrafts ? "" : rawMarkdown.replace(/^\uFEFF?---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n/, "")
         const noteOrder = typeof frontmatter.noteOrder === "number" ? frontmatter.noteOrder : undefined
         const folderOrder = typeof frontmatter.folderOrder === "number" ? frontmatter.folderOrder : undefined
-        return [{ slug, title, folder, markdown, url: sitePath(baseUrl, slug), isIndex, isDraft, noteOrder, folderOrder }]
+        // Quartz routes index.md to its containing folder, not /folder/index.
+        const routeSlug = isIndex ? folder : slug
+        return [{ slug, title, displayName, folder, markdown, url: sitePath(baseUrl, routeSlug), isIndex, isDraft, noteOrder, folderOrder }]
       }).sort((a, b) => a.slug.localeCompare(b.slug, "ru"))
 
       const manifest: ExportManifest = {
