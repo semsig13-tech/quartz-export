@@ -1106,6 +1106,7 @@ async function exportPdf(
   printWindow: Window,
   mathCssUrl?: string,
 ) {
+  const multipleDocuments = docs.length > 1
   const prepared = await Promise.all(docs.map(async (doc, index) => {
     const parsed = new DOMParser().parseFromString(await markdownHtml(doc, links), "text/html")
     const titleHeading = [...parsed.querySelectorAll<HTMLElement>("h1")].find(heading =>
