@@ -656,6 +656,13 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
     blocks.push(new TableOfContents("Содержание", {
       hyperlink: true,
       headingStyleRange: "1-3",
+      cachedEntries: docs.flatMap((doc) => [
+        { title: doc.title, level: 1, href: docAnchor(doc.slug) },
+        ...[...doc.markdown.matchAll(/^(#{1,3})\\s+(.+)$/gm)].map((match) => {
+          const headingText = match[2].replace(/[#*_\\x60]/g, "").trim()
+          return { title: headingText, level: match[1].length, href: headingAnchor(doc.slug, headingText) }
+        }),
+      ]),
     }))
     blocks.push(new Paragraph({ pageBreakBefore: true, text: "" }))
   }
