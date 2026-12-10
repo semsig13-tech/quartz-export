@@ -811,58 +811,76 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean): Prom
 }
 
 function latexToMathComponents(source: string): any[] {
-  const commands: Record<string,string> = {
+  const commands: Record<string, string> = {
     alpha:"α", beta:"β", gamma:"γ", delta:"δ", epsilon:"ε", theta:"θ", lambda:"λ",
     mu:"μ", pi:"π", rho:"ρ", sigma:"σ", phi:"φ", omega:"ω", Gamma:"Γ", Delta:"Δ",
     Theta:"Θ", Lambda:"Λ", Pi:"Π", Sigma:"Σ", Phi:"Φ", Omega:"Ω",
     cdot:"·", times:"×", div:"÷", pm:"±", mp:"∓", leq:"≤", geq:"≥",
     neq:"≠", approx:"≈", infty:"∞", to:"→", rightarrow:"→", leftarrow:"←", degree:"°"
   }
-  let i = 0
-  const readGroup = (): string => {
-    while (/\\s/.test(source[i] ?? "")) i++
-    if (source[i] !== "{") return readAtom()
-    i++
-    const start = i
-    let depth = 1
-    while (i < source.length && depth) {
-      if (source[i] === "{") depth++
-      else if (source[i] === "}") depth--
-      i++
-    }
-    return source.slice(start, Math.max(start, i - 1))
-  }
-  const readAtom = (): string => {
-    if (source[i] === "{") return readGroup()
-    if (source[i] === "\\\\") { i++; const m=source.slice(i).match(/^[A-Za-z]+/); if(m){i+=m[0].length;return commands[m[0]] ?? m[0]} }
-    return source[i++] ?? ""
-  }
   const parse = (input: string): any[] => {
-    const saved=source, savedI=i
-    source=input; i=0
-    const out:any[]=[]
-    let plain=""
-    const flush=()=>{if(plain){out.push(new MathRun(latexToWordMath(plain)));plain=""}}
-    while(i<source.length){
-      if(source[i]==="\\\\"){
-        const m=source.slice(i).match(/^\\\\([A-Za-z]+)/)
-        if(m && m[1]==="frac"){
-          flush(); i+=m[0].length
-          const numerator=parse(readGroup()), denominator=parse(readGroup())
-          out.push(new MathFraction({numerator,denominator})); continue
-        }
-        if(m && m[1]==="sqrt"){
-          flush(); i+=m[0].length
-          const radicand=parse(readGroup())
-          out.push(new MathRadical({children:radicand})); continue
-        }
-        if(m){i+=m[0].length;plain+=commands[m[1]] ?? m[1];continue}
+    let index = 0
+    const output: any[] = []
+    let plain = ""
+    const flush = () => {
+      if (plain) {
+        output.push(new MathRun(latexToWordMath(plain)))
+        plain = ""
       }
-      plain+=source[i++]
+    }
+    const readGroup = (): string => {
+      while (/\s/.test(input[index] ?? "")) index++
+      if (input[index] !== "{") return readAtom()
+      index++
+      const start = index
+      let depth = 1
+      while (index < input.length && depth > 0) {
+        if (input[index] === "{") depth++
+        else if (input[index] === "}") depth--
+        index++
+      }
+      return input.slice(start, depth === 0 ? index - 1 : index)
+    }
+    const readAtom = (): string => {
+      if (input[index] === "{") return readGroup()
+      if (input[index] === "\\") {
+        index++
+        const command = input.slice(index).match(/^[A-Za-z]+/)
+        if (command) {
+          index += command[0].length
+          return commands[command[0]] ?? command[0]
+        }
+      }
+      return input[index++] ?? ""
+    }
+    while (index < input.length) {
+      if (input[index] === "\\") {
+        const command = input.slice(index).match(/^\\([A-Za-z]+)/)
+        if (command && command[1] === "frac") {
+          flush()
+          index += command[0].length
+          const numerator = parse(readGroup())
+          const denominator = parse(readGroup())
+          output.push(new MathFraction({ numerator, denominator }))
+          continue
+        }
+        if (command && command[1] === "sqrt") {
+          flush()
+          index += command[0].length
+          const radicand = parse(readGroup())
+          output.push(new MathRadical({ children: radicand }))
+          continue
+        }
+        if (command) {
+          index += command[0].length
+          plain += commands[command[1]] ?? command[1]
+          continue
+        }
+      }
+      plain += input[index++]
     }
     flush()
-    source=saved; i=savedI
-    return out
+    return output
   }
   return parse(source)
 }
