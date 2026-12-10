@@ -359,26 +359,18 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
     if (!selected.length) { setStatus("Выберите хотя бы один документ."); return }
     button.disabled = true
     setStatus("Подготовка файлов…")
-    let printFrame: HTMLIFrameElement | null = null
+    let printWindow: Window | null = null
     try {
       const options = {
         images: dialog.querySelector<HTMLInputElement>("#tdoc-export-images")!.checked,
         toc: dialog.querySelector<HTMLInputElement>("#tdoc-export-toc")!.checked,
       }
       const format = dialog.querySelector<HTMLSelectElement>("#tdoc-export-format")!.value
-      // Prepare PDF in a background iframe instead of opening a separate tab.
-      // The browser's native print dialog is still required to save the PDF.
+      // Open the print tab directly in the user gesture. Browsers block
+      // window.open after awaited preparation; the original tab flow is reliable.
       if (format === "pdf") {
-        printFrame = document.createElement("iframe")
-        printFrame.title = "Подготовка PDF к печати"
-        printFrame.setAttribute("aria-hidden", "true")
-        printFrame.style.cssText = "position:fixed;left:-10000px;top:0;width:210mm;height:297mm;border:0;opacity:0;pointer-events:none"
-        printFrame.addEventListener("load", () => {
-          printFrame?.contentWindow?.addEventListener("afterprint", () => {
-            window.setTimeout(() => printFrame?.remove(), 500)
-          }, { once: true })
-        }, { once: true })
-        document.body.append(printFrame)
+        printWindow = window.open("", "_blank")
+        if (!printWindow) throw new Error("Браузер заблокировал окно печати. Разрешите всплывающие окна для TDOC.")
       }
       const theme = await loadTheme(cfg.themeXml)
       const linkContext = createLinkContext(selected, manifest.documents)
@@ -386,13 +378,11 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
         await exportDocx(selected, options, theme, linkContext)
         setStatus("DOCX сформирован.")
       } else {
-        const printWindow = printFrame?.contentWindow
-        if (!printWindow) throw new Error("Не удалось создать фоновый документ для печати.")
-        await exportPdf(selected, options, theme, linkContext, printWindow, cfg.mathCss)
-        setStatus("PDF подготовлен. В системном диалоге печати выберите «Сохранить как PDF».")
+        await exportPdf(selected, options, theme, linkContext, printWindow!, cfg.mathCss)
+        setStatus("Документ подготовлен. В окне печати выберите «Сохранить как PDF».")
       }
     } catch (error) {
-      printFrame?.remove()
+      printWindow?.close();
       console.error(error)
       setStatus(`Ошибка экспорта: ${error instanceof Error ? error.message : String(error)}`)
     } finally {
@@ -618,12 +608,16 @@ function createLinkContext(selected: Doc[], allDocs: Doc[]): LinkContext {
 function normalizeSlug(value: string) {
   return decodeURIComponent(value).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").replace(/\.md$/i, "").toLocaleLowerCase()
 }
-function docAnchor(slug: string) { return "tdoc-doc-" + idFor(normalizeSlug(slug)) }
+// Word bookmark names are restricted: start with a letter and contain only
+// letters, digits or underscores. Hyphens in the previous names caused Word
+// to ignore the bookmarks and resolve internal links to the document start.
+function bookmarkToken(value: string) { return idFor(value).replace(/[^A-Za-z0-9]/g, "") }
+function docAnchor(slug: string) { return "tdoc_" + bookmarkToken(normalizeSlug(slug)) }
 function headingKey(value: string) {
   return value.trim().toLocaleLowerCase().replace(/[*_~]/g, "").replace(/[^\p{L}\p{N}\s-]/gu, "").replace(/\s+/g, "-")
 }
-function headingAnchor(slug: string, heading: string) { return docAnchor(slug) + "-h-" + idFor(headingKey(heading)) }
-function blockAnchor(slug: string, blockId: string) { return docAnchor(slug) + "-b-" + idFor(blockId.replace(/^\^/, "")) }
+function headingAnchor(slug: string, heading: string) { return docAnchor(slug) + "_h_" + bookmarkToken(headingKey(heading)) }
+function blockAnchor(slug: string, blockId: string) { return docAnchor(slug) + "_b_" + bookmarkToken(blockId.replace(/^\^/, "")) }
 function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   const [rawPath, rawHeading] = target.split("#", 2)
   const path = rawPath.trim() || doc.slug
