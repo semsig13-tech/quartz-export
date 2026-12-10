@@ -887,12 +887,14 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
     const { doc, html } = prepared[index]
     if (index > 0) blocks.push(new Paragraph({ pageBreakBefore: true, text: "" }))
 
+    // Put anchors in their own empty paragraphs instead of nesting bookmark
+    // ranges inside heading runs. Word handles these standalone targets more
+    // consistently when resolving w:hyperlink/@w:anchor.
+    blocks.push(bookmarkParagraph(docAnchor(doc.slug)))
+    blocks.push(bookmarkParagraph(headingAnchor(doc.slug, doc.title)))
     blocks.push(new Paragraph({
       heading: HeadingLevel.HEADING_1,
-      children: [
-        uniqueBookmark({ id: docAnchor(doc.slug), children: [new TextRun(doc.title)] }),
-        uniqueBookmark({ id: headingAnchor(doc.slug, doc.title), children: [new TextRun("")] }),
-      ],
+      children: [new TextRun(doc.title)],
       spacing: { before: 360, after: 200 },
     }))
     blocks.push(...await htmlToDocxBlocks(html, doc, options.images, theme, multipleDocuments ? 1 : 0, true))
@@ -919,6 +921,13 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
   downloadBlob(await Packer.toBlob(docx), makeFilename(docs, "docx"))
 }
 
+function bookmarkParagraph(id: string): Paragraph {
+  return new Paragraph({
+    children: [uniqueBookmark({ id, children: [new TextRun("")] })],
+    spacing: { before: 0, after: 0 },
+  })
+}
+
 function isFigureTable(table: Element): boolean {
   return Boolean(table.querySelector("img")) && /Рис\\.?\\s*\\d*/i.test(table.textContent ?? "")
 }
@@ -940,21 +949,17 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
       }
       const effectiveLevel = Math.min(level + headingOffset, 6)
       const headingRuns = await inlineRuns(node, doc, includeImages)
+      result.push(bookmarkParagraph(node.id || idFor(doc.slug + headingText)))
       result.push(new Paragraph({
-        children: [
-          uniqueBookmark({ id: node.id || idFor(doc.slug + headingText), children: [new TextRun("")] }),
-          ...(headingRuns.length ? headingRuns : [new TextRun(headingText)]),
-        ],
+        children: headingRuns.length ? headingRuns : [new TextRun(headingText)],
         heading: headingLevel(effectiveLevel),
         spacing: { before: ptToTwip(parseFloat(theme.headings.get(effectiveLevel)?.before ?? "10")), after: ptToTwip(parseFloat(theme.headings.get(effectiveLevel)?.after ?? "6")) },
       }))
     } else if (tag === "p" || tag === "blockquote" || tag === "pre") {
       const runs = await inlineRuns(node, doc, includeImages)
+      if (node.id) result.push(bookmarkParagraph(node.id))
       result.push(new Paragraph({
-        children: [
-          ...(node.id ? [uniqueBookmark({ id: node.id, children: [new TextRun("")] })] : []),
-          ...(runs.length ? runs : [new TextRun(node.textContent ?? "")]),
-        ],
+        children: runs.length ? runs : [new TextRun(node.textContent ?? "")],
         indent: tag === "blockquote" ? { left: 500 } : undefined,
         alignment: node.querySelector("img") ? "center" : undefined,
         spacing: { after: 120 },
