@@ -846,15 +846,13 @@ async function markdownHtml(doc: Doc, links: LinkContext, embedDepth = 0) {
   // document embeds are expanded to their Markdown fragment.
   const embeddedHtml = new Map<string, { doc: Doc; markdown: string }>()
   let embedCounter = 0
-  let source = withBlockMarkers.replace(/!\\[\\[([\\s\\S]*?)\\]\\]/g, (_all, payload: string) => {
-    const separator = payload.match(/\\\\?\\|/)
+  let source = withBlockMarkers.replace(/!\[\[([\s\S]*?)\]\]/g, (_all, payload: string) => {
+    const separator = payload.match(/\\?\|/)
     const splitAt = separator?.index ?? -1
-    const rawTarget = (splitAt >= 0 ? payload.slice(0, splitAt) : payload).trim().replace(/\\\\+$/g, "")
+    const rawTarget = (splitAt >= 0 ? payload.slice(0, splitAt) : payload).trim().replace(/\\+$/g, "")
     const alias = splitAt >= 0 ? payload.slice(splitAt + separator![0].length).trim() : ""
     const assetPath = rawTarget.split(/[?#]/, 1)[0]
-    if (/\\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(assetPath)) {
-      // Preserve the established attachment path resolver and let inlineRuns
-      // embed the actual bytes into DOCX; the PDF renderer loads the same URL.
+    if (/\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(assetPath)) {
       const alt = alias || assetPath.split("/").pop() || rawTarget
       return "![" + alt + "](" + resolveAssetUrl(rawTarget, doc) + ")"
     }
@@ -867,10 +865,10 @@ async function markdownHtml(doc: Doc, links: LinkContext, embedDepth = 0) {
         return token
       }
     }
-    // Do not leak Obsidian syntax into exported documents if a referenced
-    // module is not part of this manifest; keep a usable link to the portal.
     const label = alias || rawTarget.split("#").pop()?.split("/").pop() || rawTarget
     return "[" + label + "](" + resolveWikiTarget(rawTarget, doc, links) + ")"
+  })
+
   })  // Wiki links may occur inside GFM tables, where the alias separator is
   // escaped as \|. Parse the whole [[...]] payload before splitting target/alias.
   source = source.replace(/(?<!!)\[\[([^\]]+)\]\]/g, (_all, payload: string) => {
