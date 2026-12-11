@@ -1067,7 +1067,7 @@ function isFigureTable(table: Element): boolean {
   // columns. Treat a table as a figure layout when it contains images and
   // at least one caption explicitly marked with "Рис.".
   if (!table.querySelector("img")) return false
-  return [...table.querySelectorAll("td, th")].some(cell => /\\bРис\\s*\\./i.test(cell.textContent ?? ""))
+  return [...table.querySelectorAll("td, th")].some(cell => /\bРис\s*\./i.test(cell.textContent ?? ""))
 }
 
 async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, theme: Theme, headingOffset = 0, skipTitleHeading = false): Promise<any[]> {
@@ -1123,7 +1123,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
           const cellWidth = Math.max(1, columnWidth * colspan)
           const runs = await inlineRuns(cell, doc, includeImages, true, Math.max(120, Math.floor(680 * cellWidth / 100)))
           const containsImage = Boolean(cell.querySelector("img"))
-          const isFigureCaption = figureTable && /\\bРис\\s*\\./i.test(cell.textContent ?? "")
+          const isFigureCaption = figureTable && /\bРис\s*\./i.test(cell.textContent ?? "")
           const paragraphs = runs.length
             ? [new Paragraph({
                 children: runs,
