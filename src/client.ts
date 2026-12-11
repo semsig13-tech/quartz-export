@@ -838,8 +838,8 @@ async function markdownHtml(doc: Doc, links: LinkContext, embedDepth = 0) {
   }).join("\n")
   const embeddedHtml = new Map<string, { doc: Doc; markdown: string }>()
   let embedCounter = 0
-  let source = withBlockMarkers.replace(/!\\[\\[([^\\]]+)\\]\\]/g, (_all, payload: string) => {
-    const target = payload.split(/\\\\?\\|/, 1)[0].trim().replace(/\\\\+$/g, "")
+  let source = withBlockMarkers.replace(/!\[\[([^]]+)\]\]/g, (_all, payload: string) => {
+    const separator = payload.match(/\\?\|/)
     const embedded = findEmbeddedDocument(target, doc, links)
     if (embedded && embedDepth < 6) {
       const fragment = embeddedSectionMarkdown(embedded.doc, embedded.heading)
@@ -848,7 +848,7 @@ async function markdownHtml(doc: Doc, links: LinkContext, embedDepth = 0) {
       embeddedHtml.set(token, { doc: embedded.doc, markdown: fragment })
       return token
     }
-    if (/\\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(target.split(/[?#]/, 1)[0])) {
+    if (/\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(target.split(/[?#]/, 1)[0])) {
       return "![" + target + "](" + resolveAssetUrl(target, doc) + ")"
     }
     return _all
