@@ -443,8 +443,8 @@ async function syncManifestWithQuartzIndex(manifest: Manifest): Promise<void> {
       if (orderResponse.ok) {
         const orderData = await orderResponse.json() as Record<string, unknown>
         for (const [key, value] of Object.entries(orderData)) {
-          const normalized = key.replace(/\\\\/g, "/").replace(/^\/+|\/+$/g, "")
-            .replace(/\\/index$/i, "").normalize("NFC").toLocaleLowerCase()
+          const normalized = key.split("\\\\").join("/").replace(/^\/+|\/+$/g, "")
+            .replace(/\/index$/i, "").normalize("NFC").toLocaleLowerCase()
           if (normalized && typeof value === "number" && Number.isFinite(value)) {
             generatedFolderOrder[normalized] = value
           }
@@ -468,14 +468,14 @@ async function syncManifestWithQuartzIndex(manifest: Manifest): Promise<void> {
       const frontmatter = entry.frontmatter && typeof entry.frontmatter === "object"
         ? entry.frontmatter
         : {}
-      const sourcePath = String(entry.filePath || entry.relativePath || "").replace(/\\\\/g, "/")
+      const sourcePath = String(entry.filePath || entry.relativePath || "").split("\\\\").join("/")
       const segments = sourcePath.split("/").filter(Boolean)
       const contentAt = segments.lastIndexOf("content")
       const sourceSegments = contentAt >= 0 ? segments.slice(contentAt + 1) : segments
       const sourceFolders = sourceSegments.slice(0, -1)
       const isIndex = doc.isIndex ?? doc.slug.split("/").at(-1)?.toLowerCase() === "index"
       const title = String(entry.title || doc.title)
-      const folderKey = doc.slug.replace(/\\/index$/i, "").normalize("NFC").toLocaleLowerCase()
+      const folderKey = doc.slug.replace(/\/index$/i, "").normalize("NFC").toLocaleLowerCase()
       const folderOrder = isIndex && typeof generatedFolderOrder[folderKey] === "number"
         ? generatedFolderOrder[folderKey]
         : (typeof frontmatter.folderOrder === "number" ? frontmatter.folderOrder : doc.folderOrder)
@@ -727,6 +727,26 @@ function headingKey(value: string) {
 }
 function headingAnchor(slug: string, heading: string) { return docAnchor(slug) + "_h_" + bookmarkToken(headingKey(heading)) }
 function blockAnchor(slug: string, blockId: string) { return docAnchor(slug) + "_b_" + bookmarkToken(blockId.replace(/^\^/, "")) }
+function targetContainsAnchor(targetDoc: Doc, heading: string): boolean {
+  if (heading.startsWith("^")) {
+    const wanted = heading.slice(1).trim()
+    let inFence = false
+    return targetDoc.markdown.split("\n").some(line => {
+      if (/^\s{0,3}(`{3,}|~{3,})/.test(line)) { inFence = !inFence; return false }
+      if (inFence) return false
+      return new RegExp("(?:^|[ \\t])\\\\^" + wanted.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
+  const [rawPath, rawHeading] = target.split("#", 2)") + "[ \\t]*$").test(line)
+    })
+  }
+  const wanted = headingKey(heading)
+  let inFence = false
+  return targetDoc.markdown.split("\n").some(line => {
+    if (/^\\s{0,3}(`{3,}|~{3,})/.test(line)) { inFence = !inFence; return false }
+    if (inFence) return false
+    const match = line.match(/^\\s{0,3}#{1,6}\\s+(.+?)\\s*#*\\s*$/)
+    return Boolean(match && headingKey(match[1].replace(/\\\\([\\\\`*_{}[\\]()#+.!>~-])/g, "$1")) === wanted)
+  })
+}
 function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   const [rawPath, rawHeading] = target.split("#", 2)
   const path = rawPath.trim() || doc.slug
@@ -762,10 +782,12 @@ function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   const heading = rawHeading?.trim()
   if (resolved) {
     const anchor = heading ? (heading.startsWith("^") ? blockAnchor(resolved.slug, heading) : headingAnchor(resolved.slug, heading)) : docAnchor(resolved.slug)
-    // A link to the current document must always use its Word bookmark.
     const resolvedSlug = normalizeSlug(resolved.slug)
-    const currentSlug = normalizeSlug(doc.slug)
-    if (resolvedSlug === currentSlug || [...links.selectedSlugs].some(slug => normalizeSlug(slug) === resolvedSlug)) return "#" + anchor
+    const included = [...links.selectedSlugs].some(slug => normalizeSlug(slug) === resolvedSlug)
+    const anchorExists = !heading || targetContainsAnchor(resolved, heading)
+    // Internal Word links are valid only when both the document and exact
+    // target are present in this export. Otherwise send the reader to Quartz.
+    if (included && anchorExists) return "#" + anchor
     return new URL(resolved.url, location.origin).href + (heading ? "#" + (heading.startsWith("^") ? heading.slice(1) : headingKey(heading)) : "")
   }
   const sitePath = path.replace(/\.md$/i, "").replace(/\s+/g, "-")
