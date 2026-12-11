@@ -842,26 +842,36 @@ async function markdownHtml(doc: Doc, links: LinkContext, embedDepth = 0) {
     if (suffix) return `${suffix[1]}<span data-tdoc-block="${suffix[2]}"></span>`
     return line
   }).join("\n")
-  // Resolve document transclusions separately; preserve image attachment handling.
+  // Process Obsidian embeds in one pass: image attachments remain images;
+  // document embeds are expanded to their Markdown fragment.
   const embeddedHtml = new Map<string, { doc: Doc; markdown: string }>()
   let embedCounter = 0
-  let source = withBlockMarkers.replace(/!\[\[([^\]]+)\]\]/g, (_all, payload: string) => {
-    const separator = payload.match(/\\?\|/)
+  let source = withBlockMarkers.replace(/!\\[\\[([\\s\\S]*?)\\]\\]/g, (_all, payload: string) => {
+    const separator = payload.match(/\\\\?\\|/)
     const splitAt = separator?.index ?? -1
-    const target = (splitAt >= 0 ? payload.slice(0, splitAt) : payload).trim().replace(/\\+$/g, "")
-    if (/\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(target.split(/[?#]/, 1)[0])) return _all
-    const embedded = findEmbeddedDocument(target, doc, links)
-    if (!embedded || embedDepth >= 6) return _all
-    const fragment = embeddedSectionMarkdown(embedded.doc, embedded.heading)
-    if (!fragment.trim()) return _all
-    const token = "TDOCEMBEDPLACEHOLDER" + embedCounter++ + "END"
-    embeddedHtml.set(token, { doc: embedded.doc, markdown: fragment })
-    return token
-  })
-  // Keep the established Obsidian image conversion exactly as before.
-  source = source.replace(/!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
-    (_all, target: string, alt?: string) => "![" + (alt ?? target.trim()) + "](" + resolveAssetUrl(target.trim(), doc) + ")")
-  // Wiki links may occur inside GFM tables, where the alias separator is
+    const rawTarget = (splitAt >= 0 ? payload.slice(0, splitAt) : payload).trim().replace(/\\\\+$/g, "")
+    const alias = splitAt >= 0 ? payload.slice(splitAt + separator![0].length).trim() : ""
+    const assetPath = rawTarget.split(/[?#]/, 1)[0]
+    if (/\\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(assetPath)) {
+      // Preserve the established attachment path resolver and let inlineRuns
+      // embed the actual bytes into DOCX; the PDF renderer loads the same URL.
+      const alt = alias || assetPath.split("/").pop() || rawTarget
+      return "![" + alt + "](" + resolveAssetUrl(rawTarget, doc) + ")"
+    }
+    const embedded = findEmbeddedDocument(rawTarget, doc, links)
+    if (embedded && embedDepth < 6) {
+      const fragment = embeddedSectionMarkdown(embedded.doc, embedded.heading)
+      if (fragment.trim()) {
+        const token = "TDOCEMBEDPLACEHOLDER" + embedCounter++ + "END"
+        embeddedHtml.set(token, { doc: embedded.doc, markdown: fragment })
+        return token
+      }
+    }
+    // Do not leak Obsidian syntax into exported documents if a referenced
+    // module is not part of this manifest; keep a usable link to the portal.
+    const label = alias || rawTarget.split("#").pop()?.split("/").pop() || rawTarget
+    return "[" + label + "](" + resolveWikiTarget(rawTarget, doc, links) + ")"
+  })  // Wiki links may occur inside GFM tables, where the alias separator is
   // escaped as \|. Parse the whole [[...]] payload before splitting target/alias.
   source = source.replace(/(?<!!)\[\[([^\]]+)\]\]/g, (_all, payload: string) => {
     const separator = payload.match(/\\?\|/)
