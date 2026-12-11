@@ -417,45 +417,68 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
  * of whether the portal uses the stock Explorer or a third-party one.
  */
 async function syncManifestWithQuartzIndex(manifest: Manifest): Promise<void> {
-  const indexUrl = new URL(
-    (manifestBasePath || "") + "/static/contentIndex.json",
+  const siteJsonUrl = (name: string) => new URL(
+    (manifestBasePath || "") + "/static/" + name,
     window.location.origin,
   ).toString()
 
   try {
-    const response = await fetch(indexUrl, { cache: "no-store" })
-    if (!response.ok) throw new Error("HTTP " + response.status)
+    const response = await fetch(siteJsonUrl("contentIndex.json"), { cache: "no-store" })
+    if (!response.ok) throw new Error("contentIndex.json HTTP " + response.status)
     const raw = await response.json() as Record<string, any>
     const entries = (raw.content && typeof raw.content === "object" ? raw.content : raw) as Record<string, any>
     const bySlug = new Map<string, any>()
 
     for (const [key, entry] of Object.entries(entries)) {
       if (!entry || typeof entry !== "object") continue
-      const slug = String(entry.slug || key).replace(/^\/+|\/+$/g, "")
-      if (slug) bySlug.set(slug.toLocaleLowerCase(), entry)
+      const slug = String(entry.slug || key).replace(/^\\/+|\\/+$/g, "")
+      if (slug) bySlug.set(slug.normalize("NFC").toLocaleLowerCase(), entry)
+    }
+
+    // custom-explorer obtains folder ordering from its dedicated emitter,
+    // not from contentIndex.json. Read the same public map when it exists.
+    let generatedFolderOrder: Record<string, number> = {}
+    try {
+      const orderResponse = await fetch(siteJsonUrl("folder-order.json"), { cache: "no-store" })
+      if (orderResponse.ok) {
+        const orderData = await orderResponse.json() as Record<string, unknown>
+        for (const [key, value] of Object.entries(orderData)) {
+          const normalized = key.replace(/\\\\/g, "/").replace(/^\\/+|\\/+$/g, "")
+            .replace(/\\/index$/i, "").normalize("NFC").toLocaleLowerCase()
+          if (normalized && typeof value === "number" && Number.isFinite(value)) {
+            generatedFolderOrder[normalized] = value
+          }
+        }
+      }
+    } catch (error) {
+      console.warn("TDOC Export: folder-order.json недоступен; используется порядок из manifest.", error)
     }
 
     const synced: Doc[] = []
     for (const doc of manifest.documents) {
-      const entry = bySlug.get(doc.slug.toLocaleLowerCase())
-      // The portal's published content index is authoritative for visibility.
-      // Keep folder index documents as metadata even when a particular Explorer
-      // hides them as standalone pages.
+      const normalizedSlug = doc.slug.normalize("NFC").toLocaleLowerCase()
+      const entry = bySlug.get(normalizedSlug)
+      // Match custom-explorer visibility: published pages are in contentIndex;
+      // draft index.md remains folder metadata even when removed from that index.
       if (!entry) {
-        if (doc.isIndex) synced.push(doc)
+        if (doc.isIndex) synced.push({ ...doc })
         continue
       }
 
       const frontmatter = entry.frontmatter && typeof entry.frontmatter === "object"
         ? entry.frontmatter
         : {}
-      const sourcePath = String(entry.filePath || entry.relativePath || "").replace(/\\/g, "/")
+      const sourcePath = String(entry.filePath || entry.relativePath || "").replace(/\\\\/g, "/")
       const segments = sourcePath.split("/").filter(Boolean)
       const contentAt = segments.lastIndexOf("content")
       const sourceSegments = contentAt >= 0 ? segments.slice(contentAt + 1) : segments
       const sourceFolders = sourceSegments.slice(0, -1)
       const isIndex = doc.isIndex ?? doc.slug.split("/").at(-1)?.toLowerCase() === "index"
       const title = String(entry.title || doc.title)
+      const folderKey = doc.slug.replace(/\\/index$/i, "").normalize("NFC").toLocaleLowerCase()
+      const folderOrder = isIndex && typeof generatedFolderOrder[folderKey] === "number"
+        ? generatedFolderOrder[folderKey]
+        : (typeof frontmatter.folderOrder === "number" ? frontmatter.folderOrder : doc.folderOrder)
 
       synced.push({
         ...doc,
@@ -465,14 +488,14 @@ async function syncManifestWithQuartzIndex(manifest: Manifest): Promise<void> {
           : title,
         folderNames: sourceFolders.length ? sourceFolders : doc.folderNames,
         noteOrder: typeof frontmatter.noteOrder === "number" ? frontmatter.noteOrder : doc.noteOrder,
-        folderOrder: typeof frontmatter.folderOrder === "number" ? frontmatter.folderOrder : doc.folderOrder,
+        folderOrder,
       })
     }
 
+    // The custom explorer always renders notes first, then folders; the tree
+    // renderer applies the same independent noteOrder/folderOrder sorting.
     manifest.documents = synced
   } catch (error) {
-    // Older builds or deployments without contentIndex.json still use the
-    // build-time manifest, so export remains available instead of failing.
     console.warn("TDOC Export: не удалось синхронизировать дерево с Quartz contentIndex.json; используется manifest.", error)
   }
 }
