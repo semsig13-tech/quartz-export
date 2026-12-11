@@ -431,7 +431,7 @@ async function syncManifestWithQuartzIndex(manifest: Manifest): Promise<void> {
 
     for (const [key, entry] of Object.entries(entries)) {
       if (!entry || typeof entry !== "object") continue
-      const slug = String(entry.slug || key).replace(/^\\/+|\\/+$/g, "")
+      const slug = String(entry.slug || key).replace(/^\/+|\/+$/g, "")
       if (slug) bySlug.set(slug.toLocaleLowerCase(), entry)
     }
 
