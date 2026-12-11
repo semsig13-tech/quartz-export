@@ -953,16 +953,17 @@ function isFigureTable(table: Element): boolean {
 function normalizeFigureTables(root: ParentNode) {
   for (const table of [...root.querySelectorAll("table")]) {
     if (!isFigureTable(table)) continue
-    const replacement = table.ownerDocument!.createElement("div")
-    replacement.className = "tdoc-export-figure"
-    if ((table as HTMLElement).id) replacement.id = (table as HTMLElement).id
+    const replacement = table.ownerDocument!.createDocumentFragment()
+    let firstParagraph = true
     for (const row of [...table.querySelectorAll("tr")]) {
       const cell = [...row.children].find(child => /^(TH|TD)$/.test(child.tagName)) as HTMLElement | undefined
       if (!cell) continue
       const images = [...cell.querySelectorAll("img")]
       for (const image of images) {
         const paragraph = table.ownerDocument!.createElement("p")
-        paragraph.className = "tdoc-export-figure-image"
+        paragraph.className = "tdoc-export-figure tdoc-export-figure-image"
+        if (firstParagraph && (table as HTMLElement).id) paragraph.id = (table as HTMLElement).id
+        firstParagraph = false
         paragraph.append(image.cloneNode(true))
         replacement.append(paragraph)
       }
@@ -970,7 +971,9 @@ function normalizeFigureTables(root: ParentNode) {
       caption.querySelectorAll("img").forEach(image => image.remove())
       if (caption.textContent?.trim()) {
         const paragraph = table.ownerDocument!.createElement("p")
-        paragraph.className = "tdoc-export-figure-caption"
+        paragraph.className = "tdoc-export-figure tdoc-export-figure-caption"
+        if (firstParagraph && (table as HTMLElement).id) paragraph.id = (table as HTMLElement).id
+        firstParagraph = false
         paragraph.innerHTML = caption.innerHTML
         replacement.append(paragraph)
       }
