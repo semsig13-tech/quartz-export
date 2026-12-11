@@ -811,8 +811,8 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
     (_all, target: string, alt?: string) => "![" + (alt ?? target.trim()) + "](" + resolveAssetUrl(target.trim(), doc) + ")")
   // Wiki links may occur inside GFM tables, where the alias separator is
   // escaped as \|. Parse the whole [[...]] payload before splitting target/alias.
-  source = source.replace(/(?<!!)\\[\\[([^\\]]+)\\]\\]/g, (_all, payload: string) => {
-    const separator = payload.match(/\\?\\|/)
+  source = source.replace(/(?<!!)\[\[([^\]]+)\]\]/g, (_all, payload: string) => {
+    const separator = payload.match(/\\?\|/)
     const splitAt = separator?.index ?? -1
     const rawTarget = splitAt >= 0 ? payload.slice(0, splitAt) : payload
     const rawAlias = splitAt >= 0 ? payload.slice(splitAt + separator![0].length) : ""
