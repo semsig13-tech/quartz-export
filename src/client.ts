@@ -793,7 +793,36 @@ function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   const sitePath = path.replace(/\.md$/i, "").replace(/\s+/g, "-")
   return new URL(sitePath + (heading ? "#" + (heading.startsWith("^") ? heading.slice(1) : headingKey(heading)) : ""), new URL(doc.url, location.origin)).href
 }
-async function markdownHtml(doc: Doc, links: LinkContext) {
+function findEmbeddedDocument(target: string, doc: Doc, links: LinkContext): { doc: Doc; heading?: string } | undefined {
+  const [rawPath, rawHeading] = target.split("#", 2)
+  const path = rawPath.trim() || doc.slug
+  const base = doc.slug.includes("/") ? doc.slug.slice(0, doc.slug.lastIndexOf("/") + 1) : ""
+  const clean = (value: string) => normalizeSlug(value.replace(/\\/g, "/").replace(/\.md$/i, "").replace(/^\/+/, ""))
+  const candidates = [clean(path), clean(base + path), clean(path.split("/").pop() || path)]
+  if (path && !/\/index$/i.test(path) && !/\.md$/i.test(path)) candidates.unshift(clean(path + "/index"), clean(base + path + "/index"))
+  let found = candidates.map(key => links.bySlug.get(key)).find(Boolean)
+  if (!found) {
+    const wanted = clean(path.split("/").pop() || path)
+    found = [...links.bySlug.values()].find(item => clean(item.slug) === wanted || clean(item.title) === wanted || clean(item.slug.split("/").pop() || item.slug) === wanted)
+  }
+  return found ? { doc: found, heading: rawHeading?.trim().replace(/\\+$/g, "") || undefined } : undefined
+}
+
+function embeddedSectionMarkdown(doc: Doc, heading?: string): string {
+  if (!heading) return doc.markdown
+  const lines = doc.markdown.split("\n")
+  let inFence = false, start = -1, level = 7
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s{0,3}(`{3,}|~{3,})/.test(lines[i])) { inFence = !inFence; continue }
+    if (inFence) continue
+    const match = lines[i].match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/)
+    if (!match) continue
+    if (start < 0 && headingKey(match[2]) === headingKey(heading)) { start = i; level = match[1].length; continue }
+    if (start >= 0 && match[1].length <= level) return lines.slice(start, i).join("\n")
+  }
+  return start >= 0 ? lines.slice(start).join("\n") : ""
+}
+async function markdownHtml(doc: Doc, links: LinkContext, embedDepth = 0) {
   // Obsidian block IDs may be standalone lines or suffixes at the end of a
   // paragraph/list item. Ignore fenced code blocks so literal examples survive.
   let inFence = false
@@ -807,8 +836,23 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
     if (suffix) return `${suffix[1]}<span data-tdoc-block="${suffix[2]}"></span>`
     return line
   }).join("\n")
-  let source = withBlockMarkers.replace(/!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
-    (_all, target: string, alt?: string) => "![" + (alt ?? target.trim()) + "](" + resolveAssetUrl(target.trim(), doc) + ")")
+  const embeddedHtml = new Map<string, { doc: Doc; markdown: string }>()
+  let embedCounter = 0
+  let source = withBlockMarkers.replace(/!\\[\\[([^\\]]+)\\]\\]/g, (_all, payload: string) => {
+    const target = payload.split(/\\\\?\\|/, 1)[0].trim().replace(/\\\\+$/g, "")
+    const embedded = findEmbeddedDocument(target, doc, links)
+    if (embedded && embedDepth < 6) {
+      const fragment = embeddedSectionMarkdown(embedded.doc, embedded.heading)
+      if (!fragment.trim()) return _all
+      const token = "TDOCEMBEDPLACEHOLDER" + embedCounter++ + "END"
+      embeddedHtml.set(token, { doc: embedded.doc, markdown: fragment })
+      return token
+    }
+    if (/\\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(target.split(/[?#]/, 1)[0])) {
+      return "![" + target + "](" + resolveAssetUrl(target, doc) + ")"
+    }
+    return _all
+  })
   // Wiki links may occur inside GFM tables, where the alias separator is
   // escaped as \|. Parse the whole [[...]] payload before splitting target/alias.
   source = source.replace(/(?<!!)\[\[([^\]]+)\]\]/g, (_all, payload: string) => {
@@ -856,6 +900,11 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
       return display ? "\n\n" + token + "\n\n" : token
     })
   let html = await marked.parse(source, { gfm: true, breaks: false })
+  for (const [token, fragment] of embeddedHtml) {
+    const fragmentDoc = { ...fragment.doc, markdown: fragment.markdown }
+    const fragmentHtml = await markdownHtml(fragmentDoc, links, embedDepth + 1)
+    html = html.replace("<p>" + token + "</p>", fragmentHtml).replaceAll(token, fragmentHtml)
+  }
   const parsed = new DOMParser().parseFromString(html, "text/html")
   // Final sanitation: block references are navigation metadata, never visible prose.
   const textWalker = parsed.createTreeWalker(parsed.body, NodeFilter.SHOW_TEXT)
