@@ -88,6 +88,7 @@ async function boot(cfg: NonNullable<typeof config>) {
       const response = await fetch(cfg.manifestPath)
       if (!response.ok) throw new Error(`Не удалось загрузить индекс документов: ${response.status}`)
       const manifest = await response.json() as Manifest
+      await syncManifestWithQuartzIndex(manifest)
       try {
         const baseUrl = manifest.siteBaseUrl.startsWith("http")
           ? manifest.siteBaseUrl
@@ -406,6 +407,73 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
   })
   function setStatus(message: string) {
     dialog.querySelector<HTMLElement>(".tdoc-export-status")!.textContent = message
+  }
+}
+
+/**
+ * Refresh the export tree from Quartz's own content index every time the
+ * dialog opens. This deliberately does not inspect a particular Explorer
+ * component or its DOM: the content index is emitted by Quartz regardless
+ * of whether the portal uses the stock Explorer or a third-party one.
+ */
+async function syncManifestWithQuartzIndex(manifest: Manifest): Promise<void> {
+  const indexUrl = new URL(
+    (manifestBasePath || "") + "/static/contentIndex.json",
+    window.location.origin,
+  ).toString()
+
+  try {
+    const response = await fetch(indexUrl, { cache: "no-store" })
+    if (!response.ok) throw new Error("HTTP " + response.status)
+    const raw = await response.json() as Record<string, any>
+    const entries = (raw.content && typeof raw.content === "object" ? raw.content : raw) as Record<string, any>
+    const bySlug = new Map<string, any>()
+
+    for (const [key, entry] of Object.entries(entries)) {
+      if (!entry || typeof entry !== "object") continue
+      const slug = String(entry.slug || key).replace(/^\\/+|\\/+$/g, "")
+      if (slug) bySlug.set(slug.toLocaleLowerCase(), entry)
+    }
+
+    const synced: Doc[] = []
+    for (const doc of manifest.documents) {
+      const entry = bySlug.get(doc.slug.toLocaleLowerCase())
+      // The portal's published content index is authoritative for visibility.
+      // Keep folder index documents as metadata even when a particular Explorer
+      // hides them as standalone pages.
+      if (!entry) {
+        if (doc.isIndex) synced.push(doc)
+        continue
+      }
+
+      const frontmatter = entry.frontmatter && typeof entry.frontmatter === "object"
+        ? entry.frontmatter
+        : {}
+      const sourcePath = String(entry.filePath || entry.relativePath || "").replace(/\\/g, "/")
+      const segments = sourcePath.split("/").filter(Boolean)
+      const contentAt = segments.lastIndexOf("content")
+      const sourceSegments = contentAt >= 0 ? segments.slice(contentAt + 1) : segments
+      const sourceFolders = sourceSegments.slice(0, -1)
+      const isIndex = doc.isIndex ?? doc.slug.split("/").at(-1)?.toLowerCase() === "index"
+      const title = String(entry.title || doc.title)
+
+      synced.push({
+        ...doc,
+        title,
+        displayName: title.toLocaleLowerCase() === "index"
+          ? (isIndex ? (sourceFolders.at(-1) || doc.displayName || title) : (sourceSegments.at(-1)?.replace(/\\.md$/i, "") || doc.displayName || title))
+          : title,
+        folderNames: sourceFolders.length ? sourceFolders : doc.folderNames,
+        noteOrder: typeof frontmatter.noteOrder === "number" ? frontmatter.noteOrder : doc.noteOrder,
+        folderOrder: typeof frontmatter.folderOrder === "number" ? frontmatter.folderOrder : doc.folderOrder,
+      })
+    }
+
+    manifest.documents = synced
+  } catch (error) {
+    // Older builds or deployments without contentIndex.json still use the
+    // build-time manifest, so export remains available instead of failing.
+    console.warn("TDOC Export: не удалось синхронизировать дерево с Quartz contentIndex.json; используется manifest.", error)
   }
 }
 
