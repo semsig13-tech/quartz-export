@@ -1148,7 +1148,6 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
         continue
       }
       // Preserve block references on ordinary data tables.
-      if (node.id) result.push(bookmarkParagraph(node.id))
       const rows: TableRow[] = []
       const extractedTableImages: HTMLImageElement[] = []
       const tableRows = [...node.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr")]
