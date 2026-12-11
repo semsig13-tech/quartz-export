@@ -840,6 +840,8 @@ async function markdownHtml(doc: Doc, links: LinkContext, embedDepth = 0) {
   let embedCounter = 0
   let source = withBlockMarkers.replace(/!\[\[([^]]+)\]\]/g, (_all, payload: string) => {
     const separator = payload.match(/\\?\|/)
+    const splitAt = separator?.index ?? -1
+    const target = (splitAt >= 0 ? payload.slice(0, splitAt) : payload).trim().replace(/\\+$/g, "")
     const embedded = findEmbeddedDocument(target, doc, links)
     if (embedded && embedDepth < 6) {
       const fragment = embeddedSectionMarkdown(embedded.doc, embedded.heading)
