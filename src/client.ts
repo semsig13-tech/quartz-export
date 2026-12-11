@@ -443,7 +443,7 @@ async function syncManifestWithQuartzIndex(manifest: Manifest): Promise<void> {
       if (orderResponse.ok) {
         const orderData = await orderResponse.json() as Record<string, unknown>
         for (const [key, value] of Object.entries(orderData)) {
-          const normalized = key.split("\\\\").join("/").replace(/^\/+|\/+$/g, "")
+          const normalized = key.split("\\").join("/").replace(/^\/+|\/+$/g, "")
             .replace(/\/index$/i, "").normalize("NFC").toLocaleLowerCase()
           if (normalized && typeof value === "number" && Number.isFinite(value)) {
             generatedFolderOrder[normalized] = value
@@ -468,7 +468,7 @@ async function syncManifestWithQuartzIndex(manifest: Manifest): Promise<void> {
       const frontmatter = entry.frontmatter && typeof entry.frontmatter === "object"
         ? entry.frontmatter
         : {}
-      const sourcePath = String(entry.filePath || entry.relativePath || "").split("\\\\").join("/")
+      const sourcePath = String(entry.filePath || entry.relativePath || "").split("\\").join("/")
       const segments = sourcePath.split("/").filter(Boolean)
       const contentAt = segments.lastIndexOf("content")
       const sourceSegments = contentAt >= 0 ? segments.slice(contentAt + 1) : segments
@@ -728,13 +728,26 @@ function headingKey(value: string) {
 function headingAnchor(slug: string, heading: string) { return docAnchor(slug) + "_h_" + bookmarkToken(headingKey(heading)) }
 function blockAnchor(slug: string, blockId: string) { return docAnchor(slug) + "_b_" + bookmarkToken(blockId.replace(/^\^/, "")) }
 function targetContainsAnchor(targetDoc: Doc, heading: string): boolean {
+  let inFence = false
+  const lines = targetDoc.markdown.split("\n")
   if (heading.startsWith("^")) {
     const wanted = heading.slice(1).trim()
-    let inFence = false
-    return targetDoc.markdown.split("\n").some(line => {
-      if (/^\s{0,3}(`{3,}|~{3,})/.test(line)) { inFence = !inFence; return false }
+    return lines.some(line => {
+      if (/^\s{0,3}(\`{3,}|~{3,})/.test(line)) { inFence = !inFence; return false }
       if (inFence) return false
-      return new RegExp("(?:^|[ \\t])\\\\^" + wanted.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
+      const match = line.match(/(?:^|[ \t])\^([A-Za-z0-9_-]+)[ \t]*$/)
+      return Boolean(match && match[1] === wanted)
+    })
+  }
+  const wanted = headingKey(heading)
+  return lines.some(line => {
+    if (/^\s{0,3}(\`{3,}|~{3,})/.test(line)) { inFence = !inFence; return false }
+    if (inFence) return false
+    const match = line.match(/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/)
+    return Boolean(match && headingKey(match[1]) === wanted)
+  })
+}
+function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   const [rawPath, rawHeading] = target.split("#", 2)") + "[ \\t]*$").test(line)
     })
   }
