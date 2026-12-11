@@ -762,7 +762,10 @@ function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   const heading = rawHeading?.trim()
   if (resolved) {
     const anchor = heading ? (heading.startsWith("^") ? blockAnchor(resolved.slug, heading) : headingAnchor(resolved.slug, heading)) : docAnchor(resolved.slug)
-    if (links.selectedSlugs.has(normalizeSlug(resolved.slug))) return "#" + anchor
+    // A link to the current document must always use its Word bookmark.
+    const resolvedSlug = normalizeSlug(resolved.slug)
+    const currentSlug = normalizeSlug(doc.slug)
+    if (resolvedSlug === currentSlug || [...links.selectedSlugs].some(slug => normalizeSlug(slug) === resolvedSlug)) return "#" + anchor
     return new URL(resolved.url, location.origin).href + (heading ? "#" + (heading.startsWith("^") ? heading.slice(1) : headingKey(heading)) : "")
   }
   const sitePath = path.replace(/\.md$/i, "").replace(/\s+/g, "-")
@@ -1147,13 +1150,17 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
       // Preserve block references on ordinary data tables.
       if (node.id) result.push(bookmarkParagraph(node.id))
       const rows: TableRow[] = []
+      const extractedTableImages: HTMLImageElement[] = []
       const tableRows = [...node.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr")]
       const columnCount = Math.max(1, ...tableRows.map(tr => [...tr.children].reduce((sum, cell) => sum + Math.max(1, Number((cell as HTMLTableCellElement).colSpan || 1)), 0)))
       const columnWidth = 100 / columnCount
       for (const tr of tableRows) {
         const cells: TableCell[] = []
         for (const cell of [...tr.children].filter((el): el is HTMLTableCellElement => /^(TH|TD)$/.test(el.tagName))) {
-          const runs = await inlineRuns(cell, doc, includeImages, true)
+          // Keep Word tables text-only: images are exported as standalone
+          // paragraphs after the table so they use the full page width.
+          if (includeImages) extractedTableImages.push(...[...cell.querySelectorAll("img")].map(img => img.cloneNode(true) as HTMLImageElement))
+          const runs = await inlineRuns(cell, doc, false, true)
           const span = Math.max(1, cell.colSpan || 1)
           const cellAlign = (cell.getAttribute("align") || cell.style.textAlign || "").toLowerCase()
           const alignment = cellAlign === "center" ? "center" : cellAlign === "right" ? "right" : cellAlign === "justify" ? "both" : "left"
@@ -1178,6 +1185,17 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
         width: { size: 100, type: WidthType.PERCENTAGE },
         borders: Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map((edge) => [edge, { style: BorderStyle.SINGLE, size: 1, color: theme.tableBorder.replace("#", "") }])) as any,
       }))
+      for (const image of extractedTableImages) {
+        const wrapper = parsed.createElement("span")
+        wrapper.append(image)
+        const imageRuns = await inlineRuns(wrapper, doc, true)
+        if (imageRuns.length) result.push(new Paragraph({
+          children: imageRuns,
+          alignment: "center",
+          spacing: { before: 80, after: 80 },
+          keepNext: false,
+        }))
+      }
     } else if (tag === "hr") result.push(new Paragraph({ text: " " }))
     else if (node.textContent?.trim()) result.push(new Paragraph({ text: node.textContent.trim() }))
   }
@@ -1481,7 +1499,7 @@ async function exportPdf(
     'h1{font-size:' + (theme.headings.get(1)?.size ?? "20pt") + ';color:' + (theme.headings.get(1)?.color ?? "#26384A") + '}',
     'h2{font-size:' + (theme.headings.get(2)?.size ?? "16pt") + ';color:' + (theme.headings.get(2)?.color ?? "#365B78") + '}',
     'h3{font-size:' + (theme.headings.get(3)?.size ?? "13pt") + '}',
-    "img{max-width:100%;height:auto;object-fit:contain;display:block;margin:10px auto}",
+    "img{max-width:100%;max-height:235mm;width:auto;height:auto;object-fit:contain;display:block;margin:10px auto;break-inside:avoid;page-break-inside:avoid}",
     'table{border-collapse:collapse;width:100%}td,th{border:1px solid ' + theme.tableBorder + ';padding:' + theme.tablePadding + '}th{background:' + theme.tableHeader + '}',
     '.tdoc-export-figure{width:100%;margin:0;padding:0;border:0;background:transparent}',
     "pre{white-space:pre-wrap;background:#f3f3f3;padding:8px}blockquote{border-left:3px solid #aaa;margin-left:0;padding-left:12px}",
@@ -1509,7 +1527,7 @@ async function exportPdf(
     '<script>window.addEventListener("load", async () => {' +
     'await Promise.all(Array.from(document.images).map(img => img.decode().catch(() => undefined)));' +
     'if (document.fonts && document.fonts.ready) await document.fonts.ready;' +
-    'setTimeout(() => window.print(), 350);' +
+    'setTimeout(() => { window.focus(); window.print(); }, 150);' +
     '});<\\/script></body></html>'
 
   printWindow.document.open()
