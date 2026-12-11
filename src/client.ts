@@ -754,6 +754,7 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
     const text = node.textContent?.trim() ?? ""
     if (/^(publish|created|modified|published|noteOrder)\s*:/i.test(text)) node.remove()
   })
+  normalizeFigureTables(parsed.body)
   parsed.body.querySelector("h1")?.setAttribute("data-tdoc-doc-anchor", docAnchor(doc.slug))
   parsed.querySelectorAll<HTMLElement>("span[data-tdoc-block]").forEach(marker => {
     const blockId = marker.dataset.tdocBlock ?? ""
@@ -938,9 +939,44 @@ function bookmarkParagraph(id: string): Paragraph {
 }
 
 function isFigureTable(table: Element): boolean {
-  // Any image-bearing table is a layout table, not a data table. Keeping it as
-  // a Word table constrains image width to individual cells and causes clipping.
-  return Boolean(table.querySelector("img"))
+  const rows = [...table.querySelectorAll("tr")]
+  if (!rows.length || !table.querySelector("img")) return false
+  // Obsidian figure layouts are single-column tables: image rows alternate
+  // with caption rows. Do not flatten ordinary data tables that merely contain
+  // a picture in one of their cells.
+  return rows.every(row => {
+    const cells = [...row.children].filter(child => /^(TH|TD)$/.test(child.tagName))
+    return cells.length === 1
+  })
+}
+
+function normalizeFigureTables(root: ParentNode) {
+  for (const table of [...root.querySelectorAll("table")]) {
+    if (!isFigureTable(table)) continue
+    const replacement = table.ownerDocument!.createElement("div")
+    replacement.className = "tdoc-export-figure"
+    if ((table as HTMLElement).id) replacement.id = (table as HTMLElement).id
+    for (const row of [...table.querySelectorAll("tr")]) {
+      const cell = [...row.children].find(child => /^(TH|TD)$/.test(child.tagName)) as HTMLElement | undefined
+      if (!cell) continue
+      const images = [...cell.querySelectorAll("img")]
+      for (const image of images) {
+        const paragraph = table.ownerDocument!.createElement("p")
+        paragraph.className = "tdoc-export-figure-image"
+        paragraph.append(image.cloneNode(true))
+        replacement.append(paragraph)
+      }
+      const caption = cell.cloneNode(true) as HTMLElement
+      caption.querySelectorAll("img").forEach(image => image.remove())
+      if (caption.textContent?.trim()) {
+        const paragraph = table.ownerDocument!.createElement("p")
+        paragraph.className = "tdoc-export-figure-caption"
+        paragraph.innerHTML = caption.innerHTML
+        replacement.append(paragraph)
+      }
+    }
+    table.replaceWith(replacement)
+  }
 }
 
 async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, theme: Theme, headingOffset = 0, skipTitleHeading = false): Promise<any[]> {
@@ -1123,7 +1159,8 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
         } finally { URL.revokeObjectURL(objectUrl) }
       } catch (error) {
         console.warn("TDOC Export: не удалось встроить изображение", src, error)
-        // Never leak an implementation placeholder into the exported document.
+        // Make missing assets visible in Word rather than silently dropping them.
+        runs.push(new TextRun({ text: "[Изображение не удалось загрузить: " + (current.getAttribute("alt") || src) + "]", color: "C00000" }))
       }
       return
     }
@@ -1271,11 +1308,8 @@ async function exportPdf(
       heading.textContent?.trim().toLocaleLowerCase() === doc.title.trim().toLocaleLowerCase(),
     )
     titleHeading?.remove()
-    // Print HTML still uses tables for layout, so mark every image-bearing
-    // table explicitly; relying on a Russian "Рис." caption misses variants.
-    parsed.querySelectorAll("table").forEach(table => {
-      if (isFigureTable(table)) table.classList.add("tdoc-export-figure")
-    })
+    // Figure tables were normalized to full-width image/caption paragraphs
+    // in markdownHtml(), so DOCX and PDF now consume the same structure.
 
     if (multipleDocuments) {
       for (const heading of [...parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")]) {
@@ -1312,8 +1346,9 @@ async function exportPdf(
         image.src = dataUrl
         image.removeAttribute("srcset")
       } catch (error) {
-        console.warn("TDOC Export: PDF image could not be embedded", source, error)
-        image.remove()
+        console.warn("TDOC Export: PDF image could not be embedded; keeping original URL", source, error)
+        // Keep the original URL as a fallback instead of silently deleting content.
+        image.alt = image.alt || "Изображение: " + source
       }
     }
 
@@ -1354,7 +1389,7 @@ async function exportPdf(
     'h3{font-size:' + (theme.headings.get(3)?.size ?? "13pt") + '}',
     "img{max-width:100%;height:auto;object-fit:contain;display:block;margin:10px auto}",
     'table{border-collapse:collapse;width:100%}td,th{border:1px solid ' + theme.tableBorder + ';padding:' + theme.tablePadding + '}th{background:' + theme.tableHeader + '}',
-    '.tdoc-export-figure,.tdoc-export-figure td,.tdoc-export-figure th{border:0!important;background:transparent!important;box-shadow:none!important}',
+    '.tdoc-export-figure{width:100%;margin:0;padding:0;border:0;background:transparent}',
     "pre{white-space:pre-wrap;background:#f3f3f3;padding:8px}blockquote{border-left:3px solid #aaa;margin-left:0;padding-left:12px}",
     ".tdoc-export-break{break-before:page;page-break-before:always}",
     ".tdoc-export-toc{break-after:page;page-break-after:always}",
