@@ -1311,9 +1311,34 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
 }
 
 function latexToMathComponents(source: string): any[] {
-  // Editable Office Math text is reliable inside Word table cells and keeps
-  // engineering fractions in the expected Uном/√(3) notation.
-  return [new MathRun(latexToWordMath(source))]
+  // Preserve a real stacked Office Math fraction instead of flattening
+  // \frac{Uном}{\sqrt{3}} into the plain-text form Uном/√(3).
+  const input = source.trim()
+  const fraction = input.match(/^\\frac\s*/)
+  if (fraction) {
+    const readGroup = (start: number): [string, number] => {
+      let index = start
+      while (/\s/.test(input[index] ?? "")) index++
+      if (input[index] !== "{") return [input[index] ?? "", index + 1]
+      const begin = ++index
+      let depth = 1
+      while (index < input.length && depth > 0) {
+        if (input[index] === "{") depth++
+        else if (input[index] === "}") depth--
+        index++
+      }
+      return [input.slice(begin, depth === 0 ? index - 1 : index), index]
+    }
+    const [numerator, afterNumerator] = readGroup(fraction[0].length)
+    const [denominator, afterDenominator] = readGroup(afterNumerator)
+    if (numerator && denominator && !input.slice(afterDenominator).trim()) {
+      return [new MathFraction({
+        numerator: [new MathRun(latexToWordMath(numerator))],
+        denominator: [new MathRun(latexToWordMath(denominator))],
+      })]
+    }
+  }
+  return [new MathRun(latexToWordMath(input))]
 }
 
 function latexToWordMath(source: string): string {
