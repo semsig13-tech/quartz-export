@@ -779,7 +779,7 @@ function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
         slug.endsWith("/" + wanted) || title.endsWith(wanted) || basename.endsWith(wanted)
     })
   }
-  const heading = rawHeading?.trim()
+  const heading = rawHeading?.trim().replace(/\\+$/g, "")
   if (resolved) {
     const anchor = heading ? (heading.startsWith("^") ? blockAnchor(resolved.slug, heading) : headingAnchor(resolved.slug, heading)) : docAnchor(resolved.slug)
     const resolvedSlug = normalizeSlug(resolved.slug)
@@ -809,10 +809,18 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
   }).join("\n")
   let source = withBlockMarkers.replace(/!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
     (_all, target: string, alt?: string) => "![" + (alt ?? target.trim()) + "](" + resolveAssetUrl(target.trim(), doc) + ")")
-  source = source.replace(/(?<!!)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_all, target: string, alias?: string) => {
+  // Wiki links may occur inside GFM tables, where the alias separator is
+  // escaped as \|. Parse the whole [[...]] payload before splitting target/alias.
+  source = source.replace(/(?<!!)\\[\\[([^\\]]+)\\]\\]/g, (_all, payload: string) => {
+    const separator = payload.match(/\\?\\|/)
+    const splitAt = separator?.index ?? -1
+    const rawTarget = splitAt >= 0 ? payload.slice(0, splitAt) : payload
+    const rawAlias = splitAt >= 0 ? payload.slice(splitAt + separator![0].length) : ""
+    const target = rawTarget.trim().replace(/\\+$/g, "")
+    const alias = rawAlias.trim()
     const href = resolveWikiTarget(target, doc, links)
     const cleanTarget = target.split("#").pop()?.split("/").pop()?.trim() || target.trim()
-    const label = (alias?.trim() || cleanTarget).replace(/\\/g, "")
+    const label = (alias || cleanTarget).replace(/\\/g, "")
     return "[" + label + "](" + href + ")"
   })
   // Obsidian ==highlight== is unsupported in Word/PDF; retain only its text.
@@ -1473,15 +1481,14 @@ async function exportPdf(
   const stylesheet = mathCssUrl ? '<link rel="stylesheet" href="' + escapeAttr(mathCssUrl) + '">' : ""
   const html = '<!doctype html><html><head><meta charset="utf-8"><title>' +
     escapeHtml(makeFilename(docs, "pdf")) + '</title>' + stylesheet +
-    '<style>' + css + '</style></head><body>' + toc +
-    prepared.map(item => item.section).join("") +
-    '<div id="tdoc-pdf-print" style="position:sticky;top:0;z-index:9999;padding:12px;background:#33856E;color:#fff;text-align:center;font:16px Arial,sans-serif">' +
+    '<style>' + css + '</style></head><body>' +
+    '<div id="tdoc-pdf-print" style="position:relative;z-index:9999;padding:12px;margin:0 0 16px;background:#33856E;color:#fff;text-align:center;font:16px Arial,sans-serif">' +
     '<button onclick="window.focus();window.print()" style="padding:10px 22px;border:0;border-radius:6px;background:#fff;color:#245f50;font-weight:600;cursor:pointer">Сохранить как PDF</button>' +
     '<span style="margin-left:12px">В диалоге печати выберите «Сохранить как PDF»</span></div>' +
+    toc + prepared.map(item => item.section).join("") +
     '<script>window.addEventListener("load", async () => {' +
     'await Promise.all(Array.from(document.images).map(img => img.decode().catch(() => undefined)));' +
     'if (document.fonts && document.fonts.ready) await document.fonts.ready;' +
-    'document.getElementById("tdoc-pdf-print")?.scrollIntoView();' +
     'setTimeout(() => { window.focus(); window.print(); }, 350);' +
     '});<\\/script></body></html>'
 
