@@ -798,12 +798,18 @@ function findEmbeddedDocument(target: string, doc: Doc, links: LinkContext): { d
   const path = rawPath.trim() || doc.slug
   const base = doc.slug.includes("/") ? doc.slug.slice(0, doc.slug.lastIndexOf("/") + 1) : ""
   const clean = (value: string) => normalizeSlug(value.replace(/\\/g, "/").replace(/\.md$/i, "").replace(/^\/+/, ""))
-  const candidates = [clean(path), clean(base + path), clean(path.split("/").pop() || path)]
+  const basename = path.split("/").pop() || path
+  const candidates = [clean(path), clean(base + path), clean(basename)]
   if (path && !/\/index$/i.test(path) && !/\.md$/i.test(path)) candidates.unshift(clean(path + "/index"), clean(base + path + "/index"))
   let found = candidates.map(key => links.bySlug.get(key)).find(Boolean)
   if (!found) {
-    const wanted = clean(path.split("/").pop() || path)
-    found = [...links.bySlug.values()].find(item => clean(item.slug) === wanted || clean(item.title) === wanted || clean(item.slug.split("/").pop() || item.slug) === wanted)
+    // Obsidian links commonly use the human-readable note title with spaces,
+    // while Quartz slugs use hyphens. Compare both through headingKey.
+    const wanted = headingKey(basename.replace(/\.md$/i, ""))
+    found = [...links.bySlug.values()].find(item =>
+      headingKey(item.title) === wanted ||
+      headingKey(item.slug.split("/").pop() || item.slug) === wanted ||
+      clean(item.title) === clean(basename))
   }
   return found ? { doc: found, heading: rawHeading?.trim().replace(/\\+$/g, "") || undefined } : undefined
 }
@@ -836,10 +842,7 @@ async function markdownHtml(doc: Doc, links: LinkContext, embedDepth = 0) {
     if (suffix) return `${suffix[1]}<span data-tdoc-block="${suffix[2]}"></span>`
     return line
   }).join("\n")
-  // First resolve document transclusions, but keep the original Obsidian
-  // attachment-image conversion unchanged. Image embeds must never be
-  // interpreted as document modules (even if their basename matches a note).
-  // Resolve document transclusions separately; image embeds retain the original path resolver.
+  // Resolve document transclusions separately; preserve image attachment handling.
   const embeddedHtml = new Map<string, { doc: Doc; markdown: string }>()
   let embedCounter = 0
   let source = withBlockMarkers.replace(/!\[\[([^\]]+)\]\]/g, (_all, payload: string) => {
