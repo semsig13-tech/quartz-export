@@ -1067,7 +1067,11 @@ function isFigureTable(table: Element): boolean {
   // columns. Treat a table as a figure layout when it contains images and
   // at least one caption explicitly marked with "Рис.".
   if (!table.querySelector("img")) return false
-  return [...table.querySelectorAll("td, th")].some(cell => /\bРис\s*\./i.test(cell.textContent ?? ""))
+  // Do not use JavaScript's \\b here: it treats Cyrillic letters as non-word
+  // characters, so a caption beginning with "Рис." was not detected.
+  return [...table.querySelectorAll("td, th")].some(cell => /Рис\s*\./i.test(
+    (cell.textContent ?? "").replace(/[\u00a0\u202f]/g, " "),
+  ))
 }
 
 async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, theme: Theme, headingOffset = 0, skipTitleHeading = false): Promise<any[]> {
@@ -1123,7 +1127,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
           const cellWidth = Math.max(1, columnWidth * colspan)
           const runs = await inlineRuns(cell, doc, includeImages, true, Math.max(120, Math.floor(680 * cellWidth / 100)))
           const containsImage = Boolean(cell.querySelector("img"))
-          const isFigureCaption = figureTable && /\bРис\s*\./i.test(cell.textContent ?? "")
+          const isFigureCaption = figureTable && /Рис\s*\./i.test((cell.textContent ?? "").replace(/[\u00a0\u202f]/g, " "))
           const paragraphs = runs.length
             ? [new Paragraph({
                 children: runs,
@@ -1146,6 +1150,12 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
             rowSpan: rowspan,
             margins: { top: 80, bottom: 80, left: 90, right: 90 },
             verticalAlign: "center",
+            // Explicit cell-level borders override Word's default table style.
+            borders: figureTable
+              ? Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [
+                  edge, { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
+                ])) as any
+              : undefined,
           }))
         }
         rows.push(new TableRow({ children: cells, cantSplit: true }))
@@ -1464,8 +1474,11 @@ async function exportPdf(
     'h3{font-size:' + (theme.headings.get(3)?.size ?? "13pt") + '}',
     "img{display:block;max-width:100%!important;max-height:250mm!important;width:auto!important;height:auto!important;object-fit:contain;margin:6px auto;break-inside:avoid;page-break-inside:avoid}",
     'table{border-collapse:collapse;width:100%;table-layout:fixed}td,th{border:1px solid ' + theme.tableBorder + ';padding:' + theme.tablePadding + ';vertical-align:middle;overflow-wrap:anywhere}th{background:' + theme.tableHeader + '}',
-    '.tdoc-export-figure,.tdoc-export-figure td,.tdoc-export-figure th{border:0!important;background:transparent!important}',
-    '.tdoc-export-figure{width:100%;margin:0;padding:0;border:0;background:transparent}',
+    '.tdoc-export-figure,.tdoc-export-figure tr,.tdoc-export-figure td,.tdoc-export-figure th{border:0!important;border-width:0!important;border-style:hidden!important;border-color:transparent!important;outline:0!important;box-shadow:none!important;background:transparent!important}',
+    '.tdoc-export-figure{width:100%;margin:0;padding:0;border:0!important;border-collapse:collapse!important;background:transparent}',
+    '.tdoc-export-figure td,.tdoc-export-figure th{ text-align:center!important;vertical-align:middle!important }',
+    '.tdoc-export-figure td p,.tdoc-export-figure th p,.tdoc-export-figure td div,.tdoc-export-figure th div{ text-align:center!important }',
+    '.tdoc-export-figure img{display:block;margin-left:auto!important;margin-right:auto!important}',
     "pre{white-space:pre-wrap;background:#f3f3f3;padding:8px}blockquote{border-left:3px solid #aaa;margin-left:0;padding-left:12px}",
     ".tdoc-export-break{break-before:page;page-break-before:always}",
     ".tdoc-export-toc{break-after:page;page-break-after:always}",
