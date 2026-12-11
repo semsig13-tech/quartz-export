@@ -748,19 +748,6 @@ function targetContainsAnchor(targetDoc: Doc, heading: string): boolean {
   })
 }
 function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
-  const [rawPath, rawHeading] = target.split("#", 2)") + "[ \\t]*$").test(line)
-    })
-  }
-  const wanted = headingKey(heading)
-  let inFence = false
-  return targetDoc.markdown.split("\n").some(line => {
-    if (/^\\s{0,3}(`{3,}|~{3,})/.test(line)) { inFence = !inFence; return false }
-    if (inFence) return false
-    const match = line.match(/^\\s{0,3}#{1,6}\\s+(.+?)\\s*#*\\s*$/)
-    return Boolean(match && headingKey(match[1].replace(/\\\\([\\\\`*_{}[\\]()#+.!>~-])/g, "$1")) === wanted)
-  })
-}
-function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   const [rawPath, rawHeading] = target.split("#", 2)
   const path = rawPath.trim() || doc.slug
   const base = doc.slug.includes("/") ? doc.slug.slice(0, doc.slug.lastIndexOf("/") + 1) : ""
