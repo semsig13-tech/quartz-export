@@ -836,26 +836,28 @@ async function markdownHtml(doc: Doc, links: LinkContext, embedDepth = 0) {
     if (suffix) return `${suffix[1]}<span data-tdoc-block="${suffix[2]}"></span>`
     return line
   }).join("\n")
+  // First resolve document transclusions, but keep the original Obsidian
+  // attachment-image conversion unchanged. Image embeds must never be
+  // interpreted as document modules (even if their basename matches a note).
   const embeddedHtml = new Map<string, { doc: Doc; markdown: string }>()
   let embedCounter = 0
-  let source = withBlockMarkers.replace(/!\[\[([^]]+)\]\]/g, (_all, payload: string) => {
-    const separator = payload.match(/\\?\|/)
+  let source = withBlockMarkers.replace(/!\\[\\[([^\\]]+)\\]\\]/g, (_all, payload: string) => {
+    const separator = payload.match(/\\\\?\\|/)
     const splitAt = separator?.index ?? -1
-    const target = (splitAt >= 0 ? payload.slice(0, splitAt) : payload).trim().replace(/\\+$/g, "")
+    const target = (splitAt >= 0 ? payload.slice(0, splitAt) : payload).trim().replace(/\\\\+$/g, "")
+    if (/\\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(target.split(/[?#]/, 1)[0])) return _all
     const embedded = findEmbeddedDocument(target, doc, links)
-    if (embedded && embedDepth < 6) {
-      const fragment = embeddedSectionMarkdown(embedded.doc, embedded.heading)
-      if (!fragment.trim()) return _all
-      const token = "TDOCEMBEDPLACEHOLDER" + embedCounter++ + "END"
-      embeddedHtml.set(token, { doc: embedded.doc, markdown: fragment })
-      return token
-    }
-    if (/\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(target.split(/[?#]/, 1)[0])) {
-      return "![" + target + "](" + resolveAssetUrl(target, doc) + ")"
-    }
-    return _all
+    if (!embedded || embedDepth >= 6) return _all
+    const fragment = embeddedSectionMarkdown(embedded.doc, embedded.heading)
+    if (!fragment.trim()) return _all
+    const token = "TDOCEMBEDPLACEHOLDER" + embedCounter++ + "END"
+    embeddedHtml.set(token, { doc: embedded.doc, markdown: fragment })
+    return token
   })
-  // Wiki links may occur inside GFM tables, where the alias separator is
+  // Original image embed mechanism: preserve Obsidian image paths and aliases
+  // and let resolveAssetUrl locate the file in content/media.
+  source = source.replace(/!\\[\\[([^\\]|]+)(?:\\|([^\\]]+))?\\]\\]/g,
+    (_all, target: string, alt?: string) => "![" + (alt ?? target.trim()) + "](" + resolveAssetUrl(target.trim(), doc) + ")")  // Wiki links may occur inside GFM tables, where the alias separator is
   // escaped as \|. Parse the whole [[...]] payload before splitting target/alias.
   source = source.replace(/(?<!!)\[\[([^\]]+)\]\]/g, (_all, payload: string) => {
     const separator = payload.match(/\\?\|/)
