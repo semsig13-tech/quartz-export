@@ -88,7 +88,6 @@ async function boot(cfg: NonNullable<typeof config>) {
       const response = await fetch(cfg.manifestPath)
       if (!response.ok) throw new Error(`Не удалось загрузить индекс документов: ${response.status}`)
       const manifest = await response.json() as Manifest
-      await syncManifestWithQuartzIndex(manifest)
       try {
         const baseUrl = manifest.siteBaseUrl.startsWith("http")
           ? manifest.siteBaseUrl
@@ -97,6 +96,7 @@ async function boot(cfg: NonNullable<typeof config>) {
       } catch {
         manifestBasePath = ""
       }
+      await syncManifestWithQuartzIndex(manifest)
       if (cfg.mathCss && !document.querySelector(`link[href="${cfg.mathCss}"]`)) {
         const mathLink = document.createElement("link")
         mathLink.rel = "stylesheet"
