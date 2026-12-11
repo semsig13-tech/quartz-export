@@ -1364,6 +1364,7 @@ async function exportPdf(
   const multipleDocuments = docs.length > 1
   const prepared = await Promise.all(docs.map(async (doc, index) => {
     const parsed = new DOMParser().parseFromString(await markdownHtml(doc, links), "text/html")
+    parsed.querySelectorAll("table").forEach(table => { if (isFigureTable(table)) table.classList.add("tdoc-export-figure") })
     const titleHeading = [...parsed.querySelectorAll<HTMLElement>("h1")].find(heading =>
       heading.textContent?.trim().toLocaleLowerCase() === doc.title.trim().toLocaleLowerCase(),
     )
@@ -1461,6 +1462,7 @@ async function exportPdf(
     ".tdoc-export-toc .toc-level-4{margin-left:3.75em}",
     ".tdoc-export-toc .toc-level-5{margin-left:5em}",
     ".tdoc-export-toc .toc-level-6{margin-left:6.25em}",
+    "@media print{#tdoc-pdf-print{display:none!important}}",
     "a{color:inherit;text-decoration:underline}",
     "tr,img,pre{break-inside:avoid}",
     ".katex{white-space:normal}",
@@ -1480,6 +1482,7 @@ async function exportPdf(
     'await Promise.all(Array.from(document.images).map(img => img.decode().catch(() => undefined)));' +
     'if (document.fonts && document.fonts.ready) await document.fonts.ready;' +
     'document.getElementById("tdoc-pdf-print")?.scrollIntoView();' +
+    'setTimeout(() => { window.focus(); window.print(); }, 350);' +
     '});<\\/script></body></html>'
 
   printWindow.document.open()
