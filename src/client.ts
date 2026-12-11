@@ -870,7 +870,7 @@ async function markdownHtml(doc: Doc, links: LinkContext) {
     const text = node.textContent?.trim() ?? ""
     if (/^(publish|created|modified|published|noteOrder)\s*:/i.test(text)) node.remove()
   })
-  normalizeFigureTables(parsed.body)
+  // Keep figure images and captions inside their original borderless Markdown tables.
   parsed.body.querySelector("h1")?.setAttribute("data-tdoc-doc-anchor", docAnchor(doc.slug))
   parsed.querySelectorAll<HTMLElement>("span[data-tdoc-block]").forEach(marker => {
     const blockId = marker.dataset.tdocBlock ?? ""
@@ -1066,38 +1066,6 @@ function isFigureTable(table: Element): boolean {
   })
 }
 
-function normalizeFigureTables(root: ParentNode) {
-  for (const table of [...root.querySelectorAll("table")]) {
-    if (!isFigureTable(table)) continue
-    const replacement = table.ownerDocument!.createDocumentFragment()
-    let firstParagraph = true
-    for (const row of [...table.querySelectorAll("tr")]) {
-      const cell = [...row.children].find(child => /^(TH|TD)$/.test(child.tagName)) as HTMLElement | undefined
-      if (!cell) continue
-      const images = [...cell.querySelectorAll("img")]
-      for (const image of images) {
-        const paragraph = table.ownerDocument!.createElement("p")
-        paragraph.className = "tdoc-export-figure tdoc-export-figure-image"
-        if (firstParagraph && (table as HTMLElement).id) paragraph.id = (table as HTMLElement).id
-        firstParagraph = false
-        paragraph.append(image.cloneNode(true))
-        replacement.append(paragraph)
-      }
-      const caption = cell.cloneNode(true) as HTMLElement
-      caption.querySelectorAll("img").forEach(image => image.remove())
-      if (caption.textContent?.trim()) {
-        const paragraph = table.ownerDocument!.createElement("p")
-        paragraph.className = "tdoc-export-figure tdoc-export-figure-caption"
-        if (firstParagraph && (table as HTMLElement).id) paragraph.id = (table as HTMLElement).id
-        firstParagraph = false
-        paragraph.innerHTML = caption.innerHTML
-        replacement.append(paragraph)
-      }
-    }
-    table.replaceWith(replacement)
-  }
-}
-
 async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, theme: Theme, headingOffset = 0, skipTitleHeading = false): Promise<any[]> {
   const parsed = new DOMParser().parseFromString(`<main>${html}</main>`, "text/html")
   const main = parsed.querySelector("main")!
@@ -1138,92 +1106,51 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
         result.push(new Paragraph({ children: runs, bullet: tag === "ul" ? { level: 0 } : undefined, spacing: { after: 60 } }))
       }
     } else if (tag === "table") {
-      // Image-bearing Markdown tables are often used only to align figures.
-      // Export images as full-width paragraphs instead of narrow Word cells.
-      if (isFigureTable(node)) {
-        if (node.id) result.push(bookmarkParagraph(node.id))
-        const cells = [...node.querySelectorAll(":scope > thead > tr > th, :scope > thead > tr > td, :scope > tbody > tr > th, :scope > tbody > tr > td, :scope > tr > th, :scope > tr > td")]
-        for (const cell of cells) {
-          const images = [...cell.querySelectorAll("img")]
-          for (const image of images) {
-            const wrapper = parsed.createElement("span")
-            wrapper.append(image.cloneNode(true))
-            const imageRuns = await inlineRuns(wrapper, doc, includeImages)
-            if (imageRuns.length) result.push(new Paragraph({
-              children: imageRuns,
-              alignment: "center",
-              spacing: { before: 0, after: 80 },
-            }))
-          }
-          const caption = cell.cloneNode(true) as HTMLElement
-          caption.querySelectorAll("img").forEach(image => image.remove())
-          const captionText = caption.textContent?.trim() ?? ""
-          if (captionText) {
-            const captionRuns = await inlineRuns(caption, doc, false)
-            result.push(new Paragraph({
-              children: captionRuns.length ? captionRuns : [new TextRun(captionText)],
-              alignment: "center",
-              spacing: { before: 0, after: 160 },
-            }))
-          }
-        }
-        continue
-      }
-      // Preserve block references on ordinary data tables.
       const rows: TableRow[] = []
-      const extractedTableImages: HTMLImageElement[] = []
       const tableRows = [...node.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr")]
+      const figureTable = isFigureTable(node)
       const columnCount = Math.max(1, ...tableRows.map(tr => [...tr.children].reduce((sum, cell) => sum + Math.max(1, Number((cell as HTMLTableCellElement).colSpan || 1)), 0)))
       const columnWidth = 100 / columnCount
       for (const tr of tableRows) {
         const cells: TableCell[] = []
         for (const cell of [...tr.children].filter((el): el is HTMLTableCellElement => /^(TH|TD)$/.test(el.tagName))) {
-          // Keep Word tables text-only: images are exported as standalone
-          // paragraphs after the table so they use the full page width.
-          if (includeImages) extractedTableImages.push(...[...cell.querySelectorAll("img")].map(img => img.cloneNode(true) as HTMLImageElement))
-          const runs = await inlineRuns(cell, doc, false, true)
-          const span = Math.max(1, cell.colSpan || 1)
-          const cellAlign = (cell.getAttribute("align") || cell.style.textAlign || "").toLowerCase()
-          const alignment = cellAlign === "center" ? "center" : cellAlign === "right" ? "right" : cellAlign === "justify" ? "both" : "left"
+          const colspan = Math.max(1, cell.colSpan || 1)
+          const rowspan = Math.max(1, cell.rowSpan || 1)
+          const cellWidth = Math.max(1, columnWidth * colspan)
+          const runs = await inlineRuns(cell, doc, includeImages, true, Math.max(120, Math.floor(680 * cellWidth / 100)))
+          const paragraphs = runs.length
+            ? [new Paragraph({
+                children: runs,
+                alignment: figureTable || cell.querySelector("img") ? "center" : undefined,
+                spacing: { before: 40, after: 40 },
+              })]
+            : [new Paragraph({ text: cell.textContent ?? "" })]
           cells.push(new TableCell({
-            children: [new Paragraph({ children: runs.length ? runs : [new TextRun(cell.textContent ?? "")], alignment: alignment as any, spacing: { before: 0, after: 40 } })],
-            shading: cell.tagName.toLowerCase() === "th" ? { fill: theme.tableHeader.replace("#", "") } : undefined,
-            columnSpan: span > 1 ? span : undefined,
-            width: { size: columnWidth * span, type: WidthType.PERCENTAGE },
+            children: paragraphs,
+            width: { size: cellWidth, type: WidthType.PERCENTAGE },
+            columnSpan: colspan,
+            rowSpan: rowspan,
             margins: { top: 80, bottom: 80, left: 90, right: 90 },
             verticalAlign: "center",
           }))
         }
         rows.push(new TableRow({ children: cells, cantSplit: true }))
       }
-      // Obsidian block references placed on the line after a table are
-      // attached to the preceding TABLE element by markdownHtml(). Tables
-      // cannot carry a Word paragraph bookmark themselves, so emit the target
-      // as a dedicated paragraph immediately before the table.
       if (node.id) result.push(bookmarkParagraph(node.id))
       if (rows.length) result.push(new Table({
         rows,
         width: { size: 100, type: WidthType.PERCENTAGE },
-        borders: Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map((edge) => [edge, { style: BorderStyle.SINGLE, size: 1, color: theme.tableBorder.replace("#", "") }])) as any,
+        borders: figureTable
+          ? Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [edge, { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }])) as any
+          : Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [edge, { style: BorderStyle.SINGLE, size: 1, color: theme.tableBorder.replace("#", "") }])) as any,
       }))
-      for (const image of extractedTableImages) {
-        const wrapper = parsed.createElement("span")
-        wrapper.append(image)
-        const imageRuns = await inlineRuns(wrapper, doc, true)
-        if (imageRuns.length) result.push(new Paragraph({
-          children: imageRuns,
-          alignment: "center",
-          spacing: { before: 80, after: 80 },
-          keepNext: false,
-        }))
-      }
     } else if (tag === "hr") result.push(new Paragraph({ text: " " }))
     else if (node.textContent?.trim()) result.push(new Paragraph({ text: node.textContent.trim() }))
   }
   return result
 }
 
-async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, includeRootBookmark = false): Promise<any[]> {
+async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, includeRootBookmark = false, maxImageWidthPx = 680): Promise<any[]> {
   const runs: any[] = []
   if (includeRootBookmark && node.id) runs.push(uniqueBookmark({ id: node.id, children: [new TextRun("")] }))
   const visit = async (current: Node, flags = { bold: false, italic: false, code: false }, isRoot = false) => {
@@ -1285,7 +1212,7 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
           // and force it onto its own line so multiple images never sit side by side
           // or visually collide with the caption that follows.
           // Fit the complete image into the printable page area.
-          const scale = Math.min(1, 620 / canvas.width, 680 / canvas.height)
+          const scale = Math.min(1, maxImageWidthPx / canvas.width, 900 / canvas.height)
           if (runs.some(run => run instanceof ImageRun)) runs.push(new TextRun({ break: 1 }))
           runs.push(new ImageRun({ type: "png", data: bytes, transformation: { width: Math.max(1, canvas.width * scale), height: Math.max(1, canvas.height * scale) } }))
           runs.push(new TextRun({ break: 1 }))
@@ -1520,8 +1447,9 @@ async function exportPdf(
     'h1{font-size:' + (theme.headings.get(1)?.size ?? "20pt") + ';color:' + (theme.headings.get(1)?.color ?? "#26384A") + '}',
     'h2{font-size:' + (theme.headings.get(2)?.size ?? "16pt") + ';color:' + (theme.headings.get(2)?.color ?? "#365B78") + '}',
     'h3{font-size:' + (theme.headings.get(3)?.size ?? "13pt") + '}',
-    "img{max-width:100%;max-height:235mm;width:auto;height:auto;object-fit:contain;display:block;margin:10px auto;break-inside:avoid;page-break-inside:avoid}",
-    'table{border-collapse:collapse;width:100%}td,th{border:1px solid ' + theme.tableBorder + ';padding:' + theme.tablePadding + '}th{background:' + theme.tableHeader + '}',
+    "img{display:block;max-width:100%!important;max-height:250mm!important;width:auto!important;height:auto!important;object-fit:contain;margin:6px auto;break-inside:avoid;page-break-inside:avoid}",
+    'table{border-collapse:collapse;width:100%;table-layout:fixed}td,th{border:1px solid ' + theme.tableBorder + ';padding:' + theme.tablePadding + ';vertical-align:middle;overflow-wrap:anywhere}th{background:' + theme.tableHeader + '}',
+    '.tdoc-export-figure,.tdoc-export-figure td,.tdoc-export-figure th{border:0!important;background:transparent!important}',
     '.tdoc-export-figure{width:100%;margin:0;padding:0;border:0;background:transparent}',
     "pre{white-space:pre-wrap;background:#f3f3f3;padding:8px}blockquote{border-left:3px solid #aaa;margin-left:0;padding-left:12px}",
     ".tdoc-export-break{break-before:page;page-break-before:always}",
@@ -1545,10 +1473,13 @@ async function exportPdf(
     escapeHtml(makeFilename(docs, "pdf")) + '</title>' + stylesheet +
     '<style>' + css + '</style></head><body>' + toc +
     prepared.map(item => item.section).join("") +
+    '<div id="tdoc-pdf-print" style="position:sticky;top:0;z-index:9999;padding:12px;background:#33856E;color:#fff;text-align:center;font:16px Arial,sans-serif">' +
+    '<button onclick="window.focus();window.print()" style="padding:10px 22px;border:0;border-radius:6px;background:#fff;color:#245f50;font-weight:600;cursor:pointer">Сохранить как PDF</button>' +
+    '<span style="margin-left:12px">В диалоге печати выберите «Сохранить как PDF»</span></div>' +
     '<script>window.addEventListener("load", async () => {' +
     'await Promise.all(Array.from(document.images).map(img => img.decode().catch(() => undefined)));' +
     'if (document.fonts && document.fonts.ready) await document.fonts.ready;' +
-    'setTimeout(() => { window.focus(); window.print(); }, 150);' +
+    'document.getElementById("tdoc-pdf-print")?.scrollIntoView();' +
     '});<\\/script></body></html>'
 
   printWindow.document.open()
