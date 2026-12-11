@@ -1063,15 +1063,11 @@ function bookmarkParagraph(id: string): Paragraph {
 }
 
 function isFigureTable(table: Element): boolean {
-  const rows = [...table.querySelectorAll("tr")]
-  if (!rows.length || !table.querySelector("img")) return false
-  // Obsidian figure layouts are single-column tables: image rows alternate
-  // with caption rows. Do not flatten ordinary data tables that merely contain
-  // a picture in one of their cells.
-  return rows.every(row => {
-    const cells = [...row.children].filter(child => /^(TH|TD)$/.test(child.tagName))
-    return cells.length === 1
-  })
+  // Figure layouts can contain one or several images and may use multiple
+  // columns. Treat a table as a figure layout when it contains images and
+  // at least one caption explicitly marked with "Рис.".
+  if (!table.querySelector("img")) return false
+  return [...table.querySelectorAll("td, th")].some(cell => /\\bРис\\s*\\./i.test(cell.textContent ?? ""))
 }
 
 async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, theme: Theme, headingOffset = 0, skipTitleHeading = false): Promise<any[]> {
@@ -1126,13 +1122,23 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
           const rowspan = Math.max(1, cell.rowSpan || 1)
           const cellWidth = Math.max(1, columnWidth * colspan)
           const runs = await inlineRuns(cell, doc, includeImages, true, Math.max(120, Math.floor(680 * cellWidth / 100)))
+          const containsImage = Boolean(cell.querySelector("img"))
+          const isFigureCaption = figureTable && /\\bРис\\s*\\./i.test(cell.textContent ?? "")
           const paragraphs = runs.length
             ? [new Paragraph({
                 children: runs,
-                alignment: figureTable || cell.querySelector("img") ? "center" : undefined,
+                alignment: figureTable ? "center" : containsImage ? "center" : undefined,
+                // Keep the following caption paragraph on the same page as
+                // the image; Word moves the complete figure block if needed.
+                keepNext: figureTable && containsImage,
+                keepLines: figureTable && (containsImage || isFigureCaption),
                 spacing: { before: 40, after: 40 },
               })]
-            : [new Paragraph({ text: cell.textContent ?? "" })]
+            : [new Paragraph({
+                text: cell.textContent ?? "",
+                alignment: figureTable ? "center" : undefined,
+                keepLines: figureTable && isFigureCaption,
+              })]
           cells.push(new TableCell({
             children: paragraphs,
             width: { size: cellWidth, type: WidthType.PERCENTAGE },
@@ -1470,7 +1476,7 @@ async function exportPdf(
     ".tdoc-export-toc .toc-level-4{margin-left:3.75em}",
     ".tdoc-export-toc .toc-level-5{margin-left:5em}",
     ".tdoc-export-toc .toc-level-6{margin-left:6.25em}",
-    "@media print{#tdoc-pdf-print{display:none!important}}",
+    "@media print{#tdoc-pdf-print-top,#tdoc-pdf-print-bottom{display:none!important}}",
     "a{color:inherit;text-decoration:underline}",
     "tr,img,pre{break-inside:avoid}",
     ".katex{white-space:normal}",
@@ -1482,10 +1488,13 @@ async function exportPdf(
   const html = '<!doctype html><html><head><meta charset="utf-8"><title>' +
     escapeHtml(makeFilename(docs, "pdf")) + '</title>' + stylesheet +
     '<style>' + css + '</style></head><body>' +
-    '<div id="tdoc-pdf-print" style="position:relative;z-index:9999;padding:12px;margin:0 0 16px;background:#33856E;color:#fff;text-align:center;font:16px Arial,sans-serif">' +
-    '<button onclick="window.focus();window.print()" style="padding:10px 22px;border:0;border-radius:6px;background:#fff;color:#245f50;font-weight:600;cursor:pointer">Сохранить как PDF</button>' +
+    '<div id="tdoc-pdf-print-top" style="position:relative;z-index:9999;padding:12px;margin:0 0 16px;background:#33856E;color:#fff;text-align:center;font:16px Arial,sans-serif">' +
+    '<button onclick="window.focus();window.print()" style="padding:10px 22px;border:0;border-radius:6px;background:#fff;color:#245f50;font-weight:600;cursor:pointer"><strong>Сохранить как PDF</strong></button>' +
     '<span style="margin-left:12px">В диалоге печати выберите «Сохранить как PDF»</span></div>' +
     toc + prepared.map(item => item.section).join("") +
+    '<div id="tdoc-pdf-print-bottom" style="position:relative;z-index:9999;padding:12px;margin:16px 0 0;background:#33856E;color:#fff;text-align:center;font:16px Arial,sans-serif">' +
+    '<button onclick="window.focus();window.print()" style="padding:10px 22px;border:0;border-radius:6px;background:#fff;color:#245f50;font-weight:600;cursor:pointer"><strong>Сохранить как PDF</strong></button>' +
+    '<span style="margin-left:12px">В диалоге печати выберите «Сохранить как PDF»</span></div>' +
     '<script>window.addEventListener("load", async () => {' +
     'await Promise.all(Array.from(document.images).map(img => img.decode().catch(() => undefined)));' +
     'if (document.fonts && document.fonts.ready) await document.fonts.ready;' +
