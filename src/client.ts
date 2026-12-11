@@ -431,7 +431,7 @@ async function syncManifestWithQuartzIndex(manifest: Manifest): Promise<void> {
 
     for (const [key, entry] of Object.entries(entries)) {
       if (!entry || typeof entry !== "object") continue
-      const slug = String(entry.slug || key).replace(/^\\/+|\\/+$/g, "")
+      const slug = String(entry.slug || key).replace(/^\/+|\/+$/g, "")
       if (slug) bySlug.set(slug.normalize("NFC").toLocaleLowerCase(), entry)
     }
 
@@ -443,7 +443,7 @@ async function syncManifestWithQuartzIndex(manifest: Manifest): Promise<void> {
       if (orderResponse.ok) {
         const orderData = await orderResponse.json() as Record<string, unknown>
         for (const [key, value] of Object.entries(orderData)) {
-          const normalized = key.replace(/\\\\/g, "/").replace(/^\\/+|\\/+$/g, "")
+          const normalized = key.replace(/\\\\/g, "/").replace(/^\/+|\/+$/g, "")
             .replace(/\\/index$/i, "").normalize("NFC").toLocaleLowerCase()
           if (normalized && typeof value === "number" && Number.isFinite(value)) {
             generatedFolderOrder[normalized] = value
