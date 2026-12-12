@@ -1110,7 +1110,7 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
     const tocEntries = [
       { title: doc.title, level: 1, href: docAnchor(doc.slug) },
       ...tocHeadings
-        .filter(heading => Number(heading.tagName.slice(1)) + (multipleDocuments ? 1 : 0) <= 4)
+        .filter(heading => Number(heading.tagName.slice(1)) + (multipleDocuments ? 1 : 0) <= 6)
         .map(heading => ({
           title: heading.textContent?.trim() ?? "",
           level: Number(heading.tagName.slice(1)) + (multipleDocuments ? 1 : 0),
@@ -1124,7 +1124,7 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
   if (options.toc) {
     blocks.push(new Paragraph({ text: "Содержание", style: "TdocContentsTitle" }))
     blocks.push(new TableOfContents("Содержание", {
-      hyperlink: true, headingStyleRange: "1-4",
+      hyperlink: true, headingStyleRange: "1-6",
       cachedEntries: prepared.flatMap(item => item.tocEntries),
     }))
     blocks.push(new Paragraph({ pageBreakBefore: true, text: "" }))
@@ -1220,6 +1220,14 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
           run: { font: theme.font, size: 22, bold: true, color: "000000" },
           paragraph: { spacing: { after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
         },
+        heading5: {
+          run: { font: theme.font, size: 22, bold: true, color: "000000" },
+          paragraph: { indent: { left: 360 }, spacing: { after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
+        },
+        heading6: {
+          run: { font: theme.font, size: 22, bold: true, color: "000000" },
+          paragraph: { indent: { left: 720 }, spacing: { after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
+        },
       },
       paragraphStyles: [
         {
@@ -1231,7 +1239,7 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
         {
           id: "TdocImage", name: "Картинка.Центр", basedOn: "Normal",
           run: { font: theme.font, size: ptToHalfPoint(theme.fontSize) },
-          paragraph: { alignment: "center", spacing: { before: 200, after: 360, line: 276, lineRule: "auto" } },
+          paragraph: { alignment: "center", spacing: { before: 200, after: 360, line: 276, lineRule: "auto" }, keepLines: true },
         },
         {
           id: "TdocFigureCaption", name: "Название рисунка", basedOn: "Normal", next: "TdocBody",
@@ -1317,7 +1325,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
       result.push(bookmarkParagraph(node.id || idFor(doc.slug + headingText)))
       result.push(new Paragraph({
         children: headingRuns.length ? headingRuns : [new TextRun(headingText)],
-        ...(effectiveLevel <= 4 ? { heading: headingLevel(effectiveLevel) } : { style: "TdocSubheading" }),
+        ...(effectiveLevel <= 6 ? { heading: headingLevel(effectiveLevel) } : { style: "TdocSubheading" }),
       }))
     } else if (tag === "p" || tag === "blockquote" || tag === "pre") {
       const runs = await inlineRuns(node, doc, includeImages)
@@ -1354,7 +1362,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
           const colspan = Math.max(1, cell.colSpan || 1)
           const rowspan = Math.max(1, cell.rowSpan || 1)
           const cellWidth = Math.max(1, columnWidth * colspan)
-          const runs = await inlineRuns(cell, doc, includeImages, true, Math.max(120, Math.floor(680 * cellWidth / 100)))
+          const runs = await inlineRuns(cell, doc, includeImages, true, Math.max(1, Math.floor(612 * cellWidth / 100)))
           const containsImage = Boolean(cell.querySelector("img"))
           const isFigureCaption = figureTable && /Рис\s*\./i.test((cell.textContent ?? "").replace(/[\u00a0\u202f]/g, " "))
           const isHeaderCell = cell.tagName === "TH"
@@ -1478,7 +1486,7 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
           // and force it onto its own line so multiple images never sit side by side
           // or visually collide with the caption that follows.
           // Fit the complete image into the printable page area.
-          if (runs.some(run => run instanceof ImageRun)) runs.push(new TextRun({ break: 1 }))
+          if (runs.length) runs.push(new TextRun({ break: 1 }))
           runs.push(new ImageRun({
             type: "png",
             data: bytes,
@@ -1702,8 +1710,10 @@ async function exportPdf(
   }
 }
 function headingLevel(level: number) {
-  return [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3,
-    HeadingLevel.HEADING_4][Math.max(1, Math.min(level, 4)) - 1]
+  return [
+    HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3,
+    HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6,
+  ][Math.max(1, Math.min(level, 6)) - 1]
 }
 function mmToTwip(mm: number) { return Math.round(mm * 56.6929) }
 function ptToTwip(pt: number) { return Math.round(pt * 20) }
