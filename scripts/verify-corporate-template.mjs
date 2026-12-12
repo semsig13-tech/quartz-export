@@ -27,7 +27,7 @@ assert.match(source, /canvas\.width \* 96 \/ 200/)
 assert.match(source, /TdocFigureCaption/)
 assert.match(source, /TdocTableHeader/)
 assert.match(source, /headingStyleRange: "1-4"/)
-assert.match(pkg.dependencies, /@apollo-design\/docx-preview/)
+assert.ok(pkg.dependencies["@apollo-design/docx-preview"], "DOCX preview dependency is missing")
 
 for (const removedField of ["Наименование документа", "Наименование продукта", "Обозначение документа", "Версия документа"]) {
   assert.ok(!source.includes(removedField), `Legacy header field remains: ${removedField}`)
