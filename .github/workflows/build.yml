@@ -2,7 +2,7 @@ name: Build TDOC Export plugin
 
 on:
   push:
-    branches: [main, integration-test]
+    branches: [main, integration-test, corporate-template]
   pull_request:
     branches: [main, integration-test]
 
