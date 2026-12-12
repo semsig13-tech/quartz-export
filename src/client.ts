@@ -1668,6 +1668,10 @@ async function exportPdf(
       className: "docx", inWrapper: true, breakPages: true, paginate: true,
       ignoreLastRenderedPageBreak: false, renderHeaders: true, renderFooters: true,
       renderFootnotes: true, renderEndnotes: true, useBase64URL: true, experimental: true,
+      fonts: [
+        { name: theme.font, src: "local('Plumb')", weight: 400 },
+        { name: theme.font, src: "local('Plumb Bold')", weight: 700 },
+      ],
     } as any)
     const stylesheet = customCssUrl ? '<link rel="stylesheet" href="' + escapeAttr(new URL(customCssUrl, location.href).href) + '">' : ""
     const mathStylesheet = mathCssUrl ? '<link rel="stylesheet" href="' + escapeAttr(new URL(mathCssUrl, location.href).href) + '">' : ""
