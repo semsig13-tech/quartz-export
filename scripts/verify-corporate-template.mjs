@@ -27,7 +27,7 @@ assert.ok(source.includes("local('Plumb Regular')"), "Local Plumb font registrat
 assert.match(source, /maxRasterHeight = 1170/)
 assert.match(source, /canvas\.width \* 96 \/ 200/)
 assert.match(source, /TdocFigureCaption/)
-assert.match(source, /new DocxMath\\(\\{ children: mathParts \\}\\)/)
+assert.ok(source.includes("new DocxMath({ children: mathParts })"), "Native Office Math generation is missing")
 assert.match(source, /TdocTableHeader/)
 assert.match(source, /headingStyleRange: "1-4"/)
 assert.ok(pkg.dependencies["@apollo-design/docx-preview"], "DOCX preview dependency is missing")
