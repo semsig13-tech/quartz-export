@@ -1403,7 +1403,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
         width: { size: 100, type: WidthType.PERCENTAGE },
         borders: figureTable
           ? Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [edge, { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }])) as any
-          : Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [edge, { style: BorderStyle.SINGLE, size: 1, color: theme.tableBorder.replace("#", "") }])) as any,
+          : Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [edge, { style: BorderStyle.SINGLE, size: 4, color: theme.tableBorder.replace("#", "") }])) as any,
       }))
     } else if (tag === "hr") result.push(new Paragraph({ text: " " }))
     else if (node.textContent?.trim()) result.push(new Paragraph({ text: node.textContent.trim() }))
