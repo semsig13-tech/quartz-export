@@ -1113,11 +1113,14 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
     parsed.querySelectorAll("table").forEach(table => { if (isFigureTable(table)) table.classList.add("tdoc-export-figure") })
     const tocEntries = [
       { title: doc.title, level: 1, href: docAnchor(doc.slug) },
-      ...tocHeadings.map(heading => ({
-        title: heading.textContent?.trim() ?? "",
-        level: Math.min(Number(heading.tagName.slice(1)) + (multipleDocuments ? 1 : 0), 4),
-        href: heading.id || headingAnchor(doc.slug, heading.textContent ?? ""),
-      })).filter(entry => entry.title),
+      ...tocHeadings
+        .filter(heading => Number(heading.tagName.slice(1)) + (multipleDocuments ? 1 : 0) <= 4)
+        .map(heading => ({
+          title: heading.textContent?.trim() ?? "",
+          level: Number(heading.tagName.slice(1)) + (multipleDocuments ? 1 : 0),
+          href: heading.id || headingAnchor(doc.slug, heading.textContent ?? ""),
+        }))
+        .filter(entry => entry.title),
     ]
     prepared.push({ doc, html, tocEntries })
   }
