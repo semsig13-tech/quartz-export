@@ -1394,7 +1394,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
   return result
 }
 
-async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, includeRootBookmark = false, maxImageWidthPx = 680): Promise<any[]> {
+async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, includeRootBookmark = false, maxImageWidthPx = 624): Promise<any[]> {
   const runs: any[] = []
   if (includeRootBookmark && node.id) runs.push(uniqueBookmark({ id: node.id, children: [new TextRun("")] }))
   const visit = async (current: Node, flags = { bold: false, italic: false, code: false }, isRoot = false) => {
@@ -1442,7 +1442,13 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
           const image = new Image()
           image.src = objectUrl
           await image.decode()
-          const factor = Math.min(1, 1400 / image.naturalWidth, 1800 / image.naturalHeight)
+          // The corporate template specifies 200 dpi and recommends keeping
+          // an illustration within half an A4 page. docx measures ImageRun
+          // dimensions at 96 dpi, so scale the pixel dimensions accordingly.
+          const maxPhysicalWidthPx = Math.min(624, maxImageWidthPx)
+          const maxRasterWidth = Math.round(maxPhysicalWidthPx * 200 / 96)
+          const maxRasterHeight = 1170 // 148.5 mm at 200 dpi (half an A4 page)
+          const factor = Math.min(1, maxRasterWidth / image.naturalWidth, maxRasterHeight / image.naturalHeight)
           const canvas = document.createElement("canvas")
           canvas.width = Math.max(1, Math.round(image.naturalWidth * factor))
           canvas.height = Math.max(1, Math.round(image.naturalHeight * factor))
@@ -1456,9 +1462,15 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
           // and force it onto its own line so multiple images never sit side by side
           // or visually collide with the caption that follows.
           // Fit the complete image into the printable page area.
-          const scale = Math.min(1, maxImageWidthPx / canvas.width, 900 / canvas.height)
           if (runs.some(run => run instanceof ImageRun)) runs.push(new TextRun({ break: 1 }))
-          runs.push(new ImageRun({ type: "png", data: bytes, transformation: { width: Math.max(1, canvas.width * scale), height: Math.max(1, canvas.height * scale) } }))
+          runs.push(new ImageRun({
+            type: "png",
+            data: bytes,
+            transformation: {
+              width: Math.max(1, canvas.width * 96 / 200),
+              height: Math.max(1, canvas.height * 96 / 200),
+            },
+          }))
           runs.push(new TextRun({ break: 1 }))
         } finally { URL.revokeObjectURL(objectUrl) }
       } catch (error) {
