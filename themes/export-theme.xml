@@ -10,6 +10,7 @@
     <heading level="4" size="11pt" bold="true" before="0pt" after="6pt" line="12pt"/>
     <figure-caption style="Название рисунка" size="9pt" alignment="center" before="10pt" after="18pt"/>
     <table-caption style="Название таблицы" size="9pt" alignment="right" before="3pt" after="6pt"/>
+    <!-- В текстовых правилах шаблона для таблиц указано 9 pt; встроенный стиль «Таблица текст» задаёт 8 pt. Пока применено текстовое правило: 9 pt. -->
     <table border-color="#000000" header-background="#808080" header-color="#FFFFFF" cell-padding="4.5pt" font-size="9pt"/>
     <header date-label="Дата формирования" font-size="10pt" page-number="true"/>
     <image max-width="100%" alignment="center" max-height="148.5mm" dpi="200" inline="true"/>
