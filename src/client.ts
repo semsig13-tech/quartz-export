@@ -63,6 +63,8 @@ let manifestBasePath = ""
 // docx's Bookmark wrapper has historically allocated its numeric w:id per instance,
 // which can make every bookmark pair collide. Allocate ids across the whole DOCX.
 let nextBookmarkNumericId = 0
+let nextMathBookmarkId = 0
+const formulaSources = new Map<string, { html: string; displayMode: boolean }>()
 function uniqueBookmark(options: { id: string; children: any[] }): Bookmark {
   const numericId = ++nextBookmarkNumericId
   // Keep the actual docx Bookmark class: Paragraph expects a BuilderElement,
@@ -1089,6 +1091,8 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
 
 async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext): Promise<Blob> {
   nextBookmarkNumericId = 0
+  nextMathBookmarkId = 0
+  formulaSources.clear()
   const blocks: any[] = []
   const prepared: Array<{ doc: Doc; html: string; tocEntries: any[] }> = []
   const multipleDocuments = docs.length > 1
@@ -1423,6 +1427,14 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
     if (current.classList.contains("katex")) {
       const annotation = current.querySelector('annotation[encoding="application/x-tex"]')
       const latex = annotation?.textContent?.trim() || current.textContent?.trim() || ""
+      // DOCX keeps native Office Math. The parallel bookmark lets the PDF
+      // renderer restore the original KaTeX HTML at exactly the same position,
+      // because generic DOCX HTML renderers do not consistently render OMML.
+      const displayNode = current.closest(".katex-display")
+      const formulaNode = displayNode ?? current
+      const formulaId = "tdoc-export-math-" + nextMathBookmarkId++
+      formulaSources.set(formulaId, { html: formulaNode.outerHTML, displayMode: Boolean(displayNode) })
+      runs.push(uniqueBookmark({ id: formulaId, children: [new TextRun("")] }))
       const mathParts = latexToMathComponents(latex)
       if (mathParts.length) runs.push(new DocxMath({ children: mathParts }))
       return
@@ -1674,6 +1686,13 @@ async function exportPdf(
         { name: theme.font, src: "local('Plumb Bold')", weight: 700 },
       ],
     } as any)
+    for (const [formulaId, formula] of formulaSources) {
+      const marker = bodyContainer.querySelector('[id="' + formulaId + '"]')
+      if (!marker) continue
+      const parsedFormula = new DOMParser().parseFromString(formula.html, "text/html")
+      const formulaElement = parsedFormula.body.firstElementChild
+      if (formulaElement) marker.replaceWith(document.importNode(formulaElement, true))
+    }
     const stylesheet = customCssUrl ? '<link rel="stylesheet" href="' + escapeAttr(new URL(customCssUrl, location.href).href) + '">' : ""
     const mathStylesheet = mathCssUrl ? '<link rel="stylesheet" href="' + escapeAttr(new URL(mathCssUrl, location.href).href) + '">' : ""
     const printStyles = [
