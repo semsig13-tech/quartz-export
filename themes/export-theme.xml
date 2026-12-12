@@ -8,6 +8,8 @@
     <heading level="2" size="11pt" bold="true" before="12pt" after="6pt" line="12pt"/>
     <heading level="3" size="11pt" bold="true" before="0pt" after="6pt" line="12pt"/>
     <heading level="4" size="11pt" bold="true" before="0pt" after="6pt" line="12pt"/>
+    <heading level="5" size="11pt" bold="true" before="0pt" after="6pt" line="12pt" numbering="false"/>
+    <heading level="6" size="11pt" bold="true" before="0pt" after="6pt" line="12pt" numbering="false"/>
     <figure-caption style="Название рисунка" size="9pt" alignment="center" before="10pt" after="18pt"/>
     <table-caption style="Название таблицы" size="9pt" alignment="right" before="3pt" after="6pt"/>
     <!-- В текстовых правилах шаблона для таблиц указано 9 pt; встроенный стиль «Таблица текст» задаёт 8 pt. Пока применено текстовое правило: 9 pt. -->
