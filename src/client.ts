@@ -1170,7 +1170,6 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
           children: [new Paragraph({
             style: "TdocHeader", alignment: "right",
             children: [
-              new TextRun("Страница "),
               new TextRun({ children: [PageNumber.CURRENT] }),
               new TextRun(" из "),
               new TextRun({ children: [PageNumber.TOTAL_PAGES] }),
