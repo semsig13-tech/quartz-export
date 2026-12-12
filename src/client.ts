@@ -1669,7 +1669,8 @@ async function exportPdf(
       ignoreLastRenderedPageBreak: false, renderHeaders: true, renderFooters: true,
       renderFootnotes: true, renderEndnotes: true, useBase64URL: true, experimental: true,
       fonts: [
-        { name: theme.font, src: "local('Plumb')", weight: 400 },
+        { name: theme.font, src: "local('Plumb Regular')", weight: 400 },
+        { name: theme.font, src: "local('Plumb Medium')", weight: 500 },
         { name: theme.font, src: "local('Plumb Bold')", weight: 700 },
       ],
     } as any)
