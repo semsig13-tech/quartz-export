@@ -29,7 +29,11 @@ assert.match(source, /canvas\.width \* 96 \/ 200/)
 assert.match(source, /TdocFigureCaption/)
 assert.ok(source.includes("new DocxMath({ children: mathParts })"), "Native Office Math generation is missing")
 assert.match(source, /TdocTableHeader/)
-assert.match(source, /headingStyleRange: "1-4"/)
+assert.match(source, /headingStyleRange: "1-6"/)
+assert.match(source, /HeadingLevel\.HEADING_5/)
+assert.match(source, /HeadingLevel\.HEADING_6/)
+assert.match(source, /effectiveLevel <= 6/)
+assert.match(source, /Math.max\(1, Math.floor\(612 \* cellWidth \/ 100\)\)/)
 assert.ok(pkg.dependencies["@apollo-design/docx-preview"], "DOCX preview dependency is missing")
 
 for (const removedField of ["Наименование документа", "Наименование продукта", "Обозначение документа", "Версия документа"]) {
