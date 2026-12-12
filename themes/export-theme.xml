@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<tdoc-export-theme version="1">
+<tdoc-export-theme version="2">
   <document page-size="A4" orientation="portrait">
-    <margins top="12mm" right="14mm" bottom="15mm" left="14mm"/>
-    <font family="Arial" size="11pt" color="#222222"/>
-    <heading level="1" size="20pt" color="#26384A" before="18pt" after="10pt"/>
-    <heading level="2" size="16pt" color="#365B78" before="14pt" after="8pt"/>
-    <heading level="3" size="13pt" color="#365B78" before="10pt" after="6pt"/>
-    <table border-color="#B8B8B8" header-background="#EAF0F5" cell-padding="5pt"/>
-    <image max-width="100%" alignment="center"/>
+    <margins top="20mm" right="15mm" bottom="20mm" left="30mm" header="12.7mm" footer="12.7mm"/>
+    <font family="Plumb" size="11pt" color="#000000"/>
+    <body style="Текст сплошной" size="11pt" alignment="justify" first-line-indent="11.9pt" after="6pt" line="12pt"/>
+    <heading level="1" size="15pt" bold="true" before="36pt" after="10pt" line="13.8pt"/>
+    <heading level="2" size="11pt" bold="true" before="12pt" after="6pt" line="12pt"/>
+    <heading level="3" size="11pt" bold="true" before="0pt" after="6pt" line="12pt"/>
+    <heading level="4" size="11pt" bold="true" before="0pt" after="6pt" line="12pt"/>
+    <figure-caption style="Название рисунка" size="9pt" alignment="center" before="10pt" after="18pt"/>
+    <table-caption style="Название таблицы" size="9pt" alignment="right" before="3pt" after="6pt"/>
+    <!-- В текстовых правилах шаблона для таблиц указано 9 pt; встроенный стиль «Таблица текст» задаёт 8 pt. Пока применено текстовое правило: 9 pt. -->
+    <table border-color="#000000" header-background="#808080" header-color="#FFFFFF" cell-padding="4.5pt" font-size="9pt"/>
+    <header date-label="Дата формирования" font-size="10pt" page-number="true"/>
+    <image max-width="100%" alignment="center" max-height="148.5mm" dpi="200" inline="true"/>
   </document>
-  <interface><button radius="8px" accent="#365B78"/></interface>
+  <interface><button radius="8px" accent="#33856E"/></interface>
 </tdoc-export-theme>

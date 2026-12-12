@@ -2,7 +2,7 @@ name: Build TDOC Export plugin
 
 on:
   push:
-    branches: [main, integration-test]
+    branches: [main, integration-test, corporate-template]
   pull_request:
     branches: [main, integration-test]
 
@@ -20,6 +20,8 @@ jobs:
         run: npm run typecheck
       - name: Build plugin
         run: npm run build
+      - name: Verify corporate DOCX/PDF template
+        run: node scripts/verify-corporate-template.mjs
       - name: Generate editable Word math test document
         run: node scripts/verify-docx-math.mjs
       - name: Verify native OMML output

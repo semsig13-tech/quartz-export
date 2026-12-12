@@ -3,10 +3,12 @@ import {
   Document, Packer, Paragraph, TextRun, HeadingLevel,
   ImageRun, Table, TableRow, TableCell, WidthType, BorderStyle, TableOfContents,
   ExternalHyperlink, InternalHyperlink, Bookmark, BookmarkStart, BookmarkEnd,
+  Header, PageNumber,
 } from "docx"
 import katex from "katex"
 import { Math as DocxMath, MathRun, MathFraction, MathRadical } from "docx/math"
 import html2canvas from "html2canvas"
+import { renderAsync as renderDocxPreview } from "@apollo-design/docx-preview"
 
 declare global {
   interface Window {
@@ -31,14 +33,30 @@ type Manifest = { version: 1; generatedAt: string; siteBaseUrl: string; document
 type ExportOptions = { images: boolean; toc: boolean }
 type Theme = {
   margins: [number, number, number, number]
+  headerDistance: number
   font: string
   fontSize: string
   color: string
+  bodyFirstLine: number
+  bodyAfter: number
+  bodyLine: number
+  figureCaptionBefore: number
+  figureCaptionAfter: number
+  figureCaptionSize: string
+  tableCaptionBefore: number
+  tableCaptionAfter: number
+  tableCaptionSize: string
+  tableFontSize: string
+  tableHeaderColor: string
+  headerFontSize: string
+  headerLabel: string
   headings: Map<number, { size?: string; color?: string; before?: string; after?: string }>
   tableBorder: string
   tableHeader: string
   tablePadding: string
 }
+
+const CORPORATE_LOGO_PNG_BASE64 = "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"
 
 let manifestBasePath = ""
 
@@ -394,7 +412,7 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
         await exportDocx(selected, options, theme, linkContext)
         setStatus("DOCX сформирован.")
       } else {
-        await exportPdf(selected, options, theme, linkContext, printWindow!, cfg.mathCss)
+        await exportPdf(selected, options, theme, linkContext, printWindow!, cfg.customCss)
         setStatus("Документ подготовлен. В окне печати выберите «Сохранить как PDF».")
       }
     } catch (error) {
@@ -660,14 +678,14 @@ function normalizePath(path: string) {
 
 async function loadTheme(url?: string): Promise<Theme> {
   const theme: Theme = {
-    margins: [12, 14, 15, 14],
-    font: "Arial",
-    fontSize: "11pt",
-    color: "#222222",
-    headings: new Map(),
-    tableBorder: "#B8B8B8",
-    tableHeader: "#EAF0F5",
-    tablePadding: "5pt",
+    margins: [20, 15, 20, 30], headerDistance: 12.7,
+    font: "Plumb", fontSize: "11pt", color: "#000000",
+    bodyFirstLine: 11.9, bodyAfter: 6, bodyLine: 12,
+    figureCaptionBefore: 10, figureCaptionAfter: 18, figureCaptionSize: "9pt",
+    tableCaptionBefore: 3, tableCaptionAfter: 6, tableCaptionSize: "9pt",
+    tableFontSize: "9pt", tableHeaderColor: "#FFFFFF",
+    headerFontSize: "10pt", headerLabel: "Дата формирования",
+    headings: new Map(), tableBorder: "#000000", tableHeader: "#808080", tablePadding: "4.5pt",
   }
   if (!url) return theme
   try {
@@ -676,13 +694,34 @@ async function loadTheme(url?: string): Promise<Theme> {
     const xml = new DOMParser().parseFromString(await response.text(), "application/xml")
     if (xml.querySelector("parsererror")) return theme
     const margins = xml.querySelector("margins")
-    if (margins) theme.margins = ["top", "right", "bottom", "left"].map((key, index) =>
-      parseFloat(margins.getAttribute(key) ?? String(theme.margins[index]))) as Theme["margins"]
+    if (margins) {
+      theme.margins = ["top", "right", "bottom", "left"].map((key, index) =>
+        parseFloat(margins.getAttribute(key) ?? String(theme.margins[index]))) as Theme["margins"]
+      theme.headerDistance = parseFloat(margins.getAttribute("header") ?? String(theme.headerDistance))
+    }
     const font = xml.querySelector("document > font")
     if (font) {
       theme.font = font.getAttribute("family") ?? theme.font
       theme.fontSize = font.getAttribute("size") ?? theme.fontSize
       theme.color = font.getAttribute("color") ?? theme.color
+    }
+    const body = xml.querySelector("document > body")
+    if (body) {
+      theme.bodyFirstLine = parseFloat(body.getAttribute("first-line-indent") ?? String(theme.bodyFirstLine))
+      theme.bodyAfter = parseFloat(body.getAttribute("after") ?? String(theme.bodyAfter))
+      theme.bodyLine = parseFloat(body.getAttribute("line") ?? String(theme.bodyLine))
+    }
+    const figureCaption = xml.querySelector("document > figure-caption")
+    if (figureCaption) {
+      theme.figureCaptionSize = figureCaption.getAttribute("size") ?? theme.figureCaptionSize
+      theme.figureCaptionBefore = parseFloat(figureCaption.getAttribute("before") ?? String(theme.figureCaptionBefore))
+      theme.figureCaptionAfter = parseFloat(figureCaption.getAttribute("after") ?? String(theme.figureCaptionAfter))
+    }
+    const tableCaption = xml.querySelector("document > table-caption")
+    if (tableCaption) {
+      theme.tableCaptionSize = tableCaption.getAttribute("size") ?? theme.tableCaptionSize
+      theme.tableCaptionBefore = parseFloat(tableCaption.getAttribute("before") ?? String(theme.tableCaptionBefore))
+      theme.tableCaptionAfter = parseFloat(tableCaption.getAttribute("after") ?? String(theme.tableCaptionAfter))
     }
     xml.querySelectorAll("heading").forEach((node) => {
       const level = Number(node.getAttribute("level"))
@@ -693,18 +732,24 @@ async function loadTheme(url?: string): Promise<Theme> {
         after: node.getAttribute("after") ?? undefined,
       })
     })
-    const table = xml.querySelector("table")
+    const headerSettings = xml.querySelector("document > header")
+    if (headerSettings) {
+      theme.headerFontSize = headerSettings.getAttribute("font-size") ?? theme.headerFontSize
+      theme.headerLabel = headerSettings.getAttribute("date-label") ?? theme.headerLabel
+    }
+    const table = xml.querySelector("document > table")
     if (table) {
       theme.tableBorder = table.getAttribute("border-color") ?? theme.tableBorder
       theme.tableHeader = table.getAttribute("header-background") ?? theme.tableHeader
+      theme.tableHeaderColor = table.getAttribute("header-color") ?? theme.tableHeaderColor
       theme.tablePadding = table.getAttribute("cell-padding") ?? theme.tablePadding
+      theme.tableFontSize = table.getAttribute("font-size") ?? theme.tableFontSize
     }
   } catch (error) {
     console.warn("TDOC Export: не удалось прочитать XML-тему", error)
   }
   return theme
 }
-
 function createLinkContext(selected: Doc[], allDocs: Doc[]): LinkContext {
   return {
     selectedSlugs: new Set(selected.map(doc => normalizeSlug(doc.slug))),
@@ -1038,6 +1083,11 @@ function resolveAssetCandidates(source: string, doc: Doc): string[] {
 }
 
 async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext) {
+  const blob = await buildDocxBlob(docs, options, theme, links)
+  downloadBlob(blob, makeFilename(docs, "docx"))
+}
+
+async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext): Promise<Blob> {
   nextBookmarkNumericId = 0
   const blocks: any[] = []
   const prepared: Array<{ doc: Doc; html: string; tocEntries: any[] }> = []
@@ -1057,13 +1107,13 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
       return true
     })
     parsed.querySelectorAll("table").forEach(table => { if (isFigureTable(table)) table.classList.add("tdoc-export-figure") })
-
     const tocEntries = [
       { title: doc.title, level: 1, href: docAnchor(doc.slug) },
       ...tocHeadings
+        .filter(heading => Number(heading.tagName.slice(1)) + (multipleDocuments ? 1 : 0) <= 4)
         .map(heading => ({
           title: heading.textContent?.trim() ?? "",
-          level: Math.min(Number(heading.tagName.slice(1)) + (multipleDocuments ? 1 : 0), 6),
+          level: Number(heading.tagName.slice(1)) + (multipleDocuments ? 1 : 0),
           href: heading.id || headingAnchor(doc.slug, heading.textContent ?? ""),
         }))
         .filter(entry => entry.title),
@@ -1072,10 +1122,9 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
   }
 
   if (options.toc) {
-    blocks.push(new Paragraph({ text: "Содержание", heading: HeadingLevel.TITLE }))
+    blocks.push(new Paragraph({ text: "Содержание", style: "TdocContentsTitle" }))
     blocks.push(new TableOfContents("Содержание", {
-      hyperlink: true,
-      headingStyleRange: "1-6",
+      hyperlink: true, headingStyleRange: "1-4",
       cachedEntries: prepared.flatMap(item => item.tocEntries),
     }))
     blocks.push(new Paragraph({ pageBreakBefore: true, text: "" }))
@@ -1084,19 +1133,54 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
   for (let index = 0; index < prepared.length; index++) {
     const { doc, html } = prepared[index]
     if (index > 0) blocks.push(new Paragraph({ pageBreakBefore: true, text: "" }))
-
-    // Put anchors in their own empty paragraphs instead of nesting bookmark
-    // ranges inside heading runs. Word handles these standalone targets more
-    // consistently when resolving w:hyperlink/@w:anchor.
     blocks.push(bookmarkParagraph(docAnchor(doc.slug)))
     blocks.push(bookmarkParagraph(headingAnchor(doc.slug, doc.title)))
-    blocks.push(new Paragraph({
-      heading: HeadingLevel.HEADING_1,
-      children: [new TextRun(doc.title)],
-      spacing: { before: 360, after: 200 },
-    }))
+    blocks.push(new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun(doc.title)] }))
     blocks.push(...await htmlToDocxBlocks(html, doc, options.images, theme, multipleDocuments ? 1 : 0, true))
   }
+
+  const noBorders = Object.fromEntries(
+    ["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [
+      edge, { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
+    ]),
+  ) as any
+  const dateText = new Date().toLocaleDateString("ru-RU")
+  const logoBytes = Uint8Array.from(atob(CORPORATE_LOGO_PNG_BASE64), char => char.charCodeAt(0))
+  const header = new Header({
+    children: [new Table({
+      rows: [new TableRow({ children: [
+        new TableCell({
+          children: [new Paragraph({
+            style: "TdocHeader",
+            children: [new ImageRun({ type: "png", data: logoBytes, transformation: { width: 140, height: 29 } })],
+          })],
+          width: { size: 25, type: WidthType.PERCENTAGE },
+          margins: { top: 0, bottom: 0, left: 0, right: 0 }, borders: noBorders,
+        }),
+        new TableCell({
+          children: [new Paragraph({
+            style: "TdocHeader", alignment: "center",
+            text: theme.headerLabel + ": " + dateText,
+          })],
+          width: { size: 65, type: WidthType.PERCENTAGE },
+          margins: { top: 0, bottom: 0, left: 0, right: 0 }, borders: noBorders,
+        }),
+        new TableCell({
+          children: [new Paragraph({
+            style: "TdocHeader", alignment: "right",
+            children: [
+              new TextRun({ children: [PageNumber.CURRENT] }),
+              new TextRun(" из "),
+              new TextRun({ children: [PageNumber.TOTAL_PAGES] }),
+            ],
+          })],
+          width: { size: 10, type: WidthType.PERCENTAGE },
+          margins: { top: 0, bottom: 0, left: 0, right: 0 }, borders: noBorders,
+        }),
+      ] })],
+      width: { size: 100, type: WidthType.PERCENTAGE }, borders: noBorders,
+    })],
+  })
 
   const docx = new Document({
     sections: [{
@@ -1104,21 +1188,96 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
         page: {
           size: { width: 11906, height: 16838 },
           margin: {
-            top: mmToTwip(theme.margins[0]),
-            right: mmToTwip(theme.margins[1]),
-            bottom: mmToTwip(theme.margins[2]),
-            left: mmToTwip(theme.margins[3]),
+            top: mmToTwip(theme.margins[0]), right: mmToTwip(theme.margins[1]),
+            bottom: mmToTwip(theme.margins[2]), left: mmToTwip(theme.margins[3]),
+            header: mmToTwip(theme.headerDistance), footer: mmToTwip(theme.headerDistance),
           },
         },
       },
+      headers: { default: header },
       children: blocks,
     }],
     features: { updateFields: true },
-    styles: { default: { document: { run: { font: theme.font, size: ptToHalfPoint(theme.fontSize), color: theme.color.replace("#", "") } } } },
+    styles: {
+      default: {
+        document: {
+          run: { font: theme.font, size: ptToHalfPoint(theme.fontSize), color: theme.color.replace("#", "") },
+          paragraph: { spacing: { after: 120, line: 240, lineRule: "exact" } },
+        },
+        heading1: {
+          run: { font: theme.font, size: 30, bold: true, color: "000000" },
+          paragraph: { spacing: { before: 720, after: 200, line: 276, lineRule: "auto" }, keepNext: true, keepLines: true },
+        },
+        heading2: {
+          run: { font: theme.font, size: 22, bold: true, color: "000000" },
+          paragraph: { spacing: { before: 240, after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
+        },
+        heading3: {
+          run: { font: theme.font, size: 22, bold: true, color: "000000" },
+          paragraph: { spacing: { after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
+        },
+        heading4: {
+          run: { font: theme.font, size: 22, bold: true, color: "000000" },
+          paragraph: { spacing: { after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
+        },
+      },
+      paragraphStyles: [
+        {
+          id: "TdocBody", name: "Текст сплошной", basedOn: "Normal", next: "Normal",
+          run: { font: theme.font, size: ptToHalfPoint(theme.fontSize), color: theme.color.replace("#", "") },
+          paragraph: { alignment: "both", indent: { firstLine: ptToTwip(theme.bodyFirstLine) },
+            spacing: { after: ptToTwip(theme.bodyAfter), line: ptToTwip(theme.bodyLine), lineRule: "exact" } },
+        },
+        {
+          id: "TdocImage", name: "Картинка.Центр", basedOn: "Normal",
+          run: { font: theme.font, size: ptToHalfPoint(theme.fontSize) },
+          paragraph: { alignment: "center", spacing: { before: 200, after: 360, line: 276, lineRule: "auto" } },
+        },
+        {
+          id: "TdocFigureCaption", name: "Название рисунка", basedOn: "Normal", next: "TdocBody",
+          run: { font: theme.font, size: ptToHalfPoint(theme.figureCaptionSize), color: "000000" },
+          paragraph: { alignment: "center", spacing: { before: ptToTwip(theme.figureCaptionBefore), after: ptToTwip(theme.figureCaptionAfter) }, keepNext: true },
+        },
+        {
+          id: "TdocTableCaption", name: "Название таблицы", basedOn: "Normal", next: "TdocBody",
+          run: { font: theme.font, size: ptToHalfPoint(theme.tableCaptionSize), color: "000000" },
+          paragraph: { alignment: "right", spacing: { before: ptToTwip(theme.tableCaptionBefore), after: ptToTwip(theme.tableCaptionAfter) }, keepNext: true },
+        },
+        {
+          id: "TdocTableText", name: "Таблица текст", basedOn: "Normal",
+          run: { font: theme.font, size: ptToHalfPoint(theme.tableFontSize), color: "000000" },
+          paragraph: { spacing: { before: 60, after: 60 } },
+        },
+        {
+          id: "TdocTableHeader", name: "Таблица заголовок", basedOn: "TdocTableText",
+          run: { font: theme.font, size: ptToHalfPoint(theme.tableFontSize), bold: true, color: theme.tableHeaderColor.replace("#", "") },
+          paragraph: { alignment: "center", spacing: { before: 60, after: 60 }, keepNext: true },
+        },
+        {
+          id: "TdocList", name: "Список перечисление", basedOn: "Normal",
+          run: { font: theme.font, size: ptToHalfPoint(theme.fontSize), color: theme.color.replace("#", "") },
+          paragraph: { spacing: { after: 60, line: ptToTwip(theme.bodyLine), lineRule: "exact" } },
+        },
+        {
+          id: "TdocSubheading", name: "Подзаголовок без номера", basedOn: "Normal",
+          run: { font: theme.font, size: 22, bold: true, color: "000000" },
+          paragraph: { spacing: { after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
+        },
+        {
+          id: "TdocContentsTitle", name: "Заголовок содержания", basedOn: "Normal",
+          run: { font: theme.font, size: 30, bold: true, color: "000000" },
+          paragraph: { spacing: { before: 720, after: 200, line: 276, lineRule: "auto" }, keepNext: true, keepLines: true },
+        },
+        {
+          id: "TdocHeader", name: "Колонтитул", basedOn: "Normal",
+          run: { font: theme.font, size: ptToHalfPoint(theme.headerFontSize), color: "000000" },
+          paragraph: { spacing: { after: 0 }, indent: { firstLine: 0 } },
+        },
+      ],
+    },
   })
-  downloadBlob(await Packer.toBlob(docx), makeFilename(docs, "docx"))
+  return await Packer.toBlob(docx)
 }
-
 function bookmarkParagraph(id: string): Paragraph {
   return new Paragraph({
     children: [uniqueBookmark({ id, children: [new TextRun("")] })],
@@ -1153,29 +1312,35 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
         titleHeadingSkipped = true
         continue
       }
-      const effectiveLevel = Math.min(level + headingOffset, 6)
+      const effectiveLevel = level + headingOffset
       const headingRuns = await inlineRuns(node, doc, includeImages)
       result.push(bookmarkParagraph(node.id || idFor(doc.slug + headingText)))
       result.push(new Paragraph({
         children: headingRuns.length ? headingRuns : [new TextRun(headingText)],
-        heading: headingLevel(effectiveLevel),
-        spacing: { before: ptToTwip(parseFloat(theme.headings.get(effectiveLevel)?.before ?? "10")), after: ptToTwip(parseFloat(theme.headings.get(effectiveLevel)?.after ?? "6")) },
+        ...(effectiveLevel <= 4 ? { heading: headingLevel(effectiveLevel) } : { style: "TdocSubheading" }),
       }))
     } else if (tag === "p" || tag === "blockquote" || tag === "pre") {
       const runs = await inlineRuns(node, doc, includeImages)
       if (node.id) result.push(bookmarkParagraph(node.id))
+      const paragraphText = node.textContent?.trim() ?? ""
+      const paragraphStyle = node.querySelector("img")
+        ? "TdocImage"
+        : /^таблица\s+\d/i.test(paragraphText)
+          ? "TdocTableCaption"
+          : /^рис(?:унок)?\s*\.?\s*\d/i.test(paragraphText)
+            ? "TdocFigureCaption"
+            : "TdocBody"
       result.push(new Paragraph({
+        style: paragraphStyle,
         children: runs.length ? runs : [new TextRun(node.textContent ?? "")],
         indent: tag === "blockquote" ? { left: 500 } : undefined,
-        alignment: node.querySelector("img") ? "center" : undefined,
-        spacing: { after: 120 },
       }))
     } else if (tag === "ul" || tag === "ol") {
       const items = [...node.querySelectorAll(":scope > li")]
       for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
         const runs = await inlineRuns(items[itemIndex], doc, includeImages)
         if (tag === "ol") runs.unshift(new TextRun({ text: `${itemIndex + 1}. ` }))
-        result.push(new Paragraph({ children: runs, bullet: tag === "ul" ? { level: 0 } : undefined, spacing: { after: 60 } }))
+        result.push(new Paragraph({ style: "TdocList", children: runs, bullet: tag === "ul" ? { level: 0 } : undefined }))
       }
     } else if (tag === "table") {
       const rows: TableRow[] = []
@@ -1192,19 +1357,20 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
           const runs = await inlineRuns(cell, doc, includeImages, true, Math.max(120, Math.floor(680 * cellWidth / 100)))
           const containsImage = Boolean(cell.querySelector("img"))
           const isFigureCaption = figureTable && /Рис\s*\./i.test((cell.textContent ?? "").replace(/[\u00a0\u202f]/g, " "))
+          const isHeaderCell = cell.tagName === "TH"
+          const cellStyle = isFigureCaption ? "TdocFigureCaption" : isHeaderCell ? "TdocTableHeader" : "TdocTableText"
           const paragraphs = runs.length
             ? [new Paragraph({
+                style: cellStyle,
                 children: runs,
-                alignment: figureTable ? "center" : containsImage ? "center" : undefined,
-                // Keep the following caption paragraph on the same page as
-                // the image; Word moves the complete figure block if needed.
+                alignment: figureTable || containsImage || isHeaderCell ? "center" : undefined,
                 keepNext: figureTable && containsImage,
                 keepLines: figureTable && (containsImage || isFigureCaption),
-                spacing: { before: 40, after: 40 },
               })]
             : [new Paragraph({
+                style: cellStyle,
                 text: cell.textContent ?? "",
-                alignment: figureTable ? "center" : undefined,
+                alignment: figureTable || isHeaderCell ? "center" : undefined,
                 keepLines: figureTable && isFigureCaption,
               })]
           cells.push(new TableCell({
@@ -1212,8 +1378,14 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
             width: { size: cellWidth, type: WidthType.PERCENTAGE },
             columnSpan: colspan,
             rowSpan: rowspan,
-            margins: { top: 80, bottom: 80, left: 90, right: 90 },
+            margins: {
+              top: ptToTwip(parseFloat(theme.tablePadding)),
+              bottom: ptToTwip(parseFloat(theme.tablePadding)),
+              left: ptToTwip(parseFloat(theme.tablePadding)),
+              right: ptToTwip(parseFloat(theme.tablePadding)),
+            },
             verticalAlign: "center",
+            shading: isHeaderCell ? { fill: theme.tableHeader.replace("#", "") } : undefined,
             // Explicit cell-level borders override Word's default table style.
             borders: figureTable
               ? Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [
@@ -1230,7 +1402,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
         width: { size: 100, type: WidthType.PERCENTAGE },
         borders: figureTable
           ? Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [edge, { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }])) as any
-          : Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [edge, { style: BorderStyle.SINGLE, size: 1, color: theme.tableBorder.replace("#", "") }])) as any,
+          : Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [edge, { style: BorderStyle.SINGLE, size: 4, color: theme.tableBorder.replace("#", "") }])) as any,
       }))
     } else if (tag === "hr") result.push(new Paragraph({ text: " " }))
     else if (node.textContent?.trim()) result.push(new Paragraph({ text: node.textContent.trim() }))
@@ -1238,7 +1410,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
   return result
 }
 
-async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, includeRootBookmark = false, maxImageWidthPx = 680): Promise<any[]> {
+async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, includeRootBookmark = false, maxImageWidthPx = 624): Promise<any[]> {
   const runs: any[] = []
   if (includeRootBookmark && node.id) runs.push(uniqueBookmark({ id: node.id, children: [new TextRun("")] }))
   const visit = async (current: Node, flags = { bold: false, italic: false, code: false }, isRoot = false) => {
@@ -1286,7 +1458,13 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
           const image = new Image()
           image.src = objectUrl
           await image.decode()
-          const factor = Math.min(1, 1400 / image.naturalWidth, 1800 / image.naturalHeight)
+          // The corporate template specifies 200 dpi and recommends keeping
+          // an illustration within half an A4 page. docx measures ImageRun
+          // dimensions at 96 dpi, so scale the pixel dimensions accordingly.
+          const maxPhysicalWidthPx = Math.min(624, maxImageWidthPx)
+          const maxRasterWidth = Math.round(maxPhysicalWidthPx * 200 / 96)
+          const maxRasterHeight = 1170 // 148.5 mm at 200 dpi (half an A4 page)
+          const factor = Math.min(1, maxRasterWidth / image.naturalWidth, maxRasterHeight / image.naturalHeight)
           const canvas = document.createElement("canvas")
           canvas.width = Math.max(1, Math.round(image.naturalWidth * factor))
           canvas.height = Math.max(1, Math.round(image.naturalHeight * factor))
@@ -1300,9 +1478,15 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
           // and force it onto its own line so multiple images never sit side by side
           // or visually collide with the caption that follows.
           // Fit the complete image into the printable page area.
-          const scale = Math.min(1, maxImageWidthPx / canvas.width, 900 / canvas.height)
           if (runs.some(run => run instanceof ImageRun)) runs.push(new TextRun({ break: 1 }))
-          runs.push(new ImageRun({ type: "png", data: bytes, transformation: { width: Math.max(1, canvas.width * scale), height: Math.max(1, canvas.height * scale) } }))
+          runs.push(new ImageRun({
+            type: "png",
+            data: bytes,
+            transformation: {
+              width: Math.max(1, canvas.width * 96 / 200),
+              height: Math.max(1, canvas.height * 96 / 200),
+            },
+          }))
           runs.push(new TextRun({ break: 1 }))
         } finally { URL.revokeObjectURL(objectUrl) }
       } catch (error) {
@@ -1467,150 +1651,59 @@ async function imageDimensions(bytes: Uint8Array, mime: string): Promise<{ width
 }
 
 async function exportPdf(
-  docs: Doc[],
-  options: ExportOptions,
-  theme: Theme,
-  links: LinkContext,
-  printWindow: Window,
-  mathCssUrl?: string,
+  docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext,
+  printWindow: Window, customCssUrl?: string,
 ) {
-  const multipleDocuments = docs.length > 1
-  const prepared = await Promise.all(docs.map(async (doc, index) => {
-    const parsed = new DOMParser().parseFromString(await markdownHtml(doc, links), "text/html")
-    parsed.querySelectorAll("table").forEach(table => { if (isFigureTable(table)) table.classList.add("tdoc-export-figure") })
-    const titleHeading = [...parsed.querySelectorAll<HTMLElement>("h1")].find(heading =>
-      heading.textContent?.trim().toLocaleLowerCase() === doc.title.trim().toLocaleLowerCase(),
-    )
-    titleHeading?.remove()
-    // Figure tables were normalized to full-width image/caption paragraphs
-    // in markdownHtml(), so DOCX and PDF now consume the same structure.
-
-    if (multipleDocuments) {
-      for (const heading of [...parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")]) {
-        const level = Math.min(Number(heading.tagName.slice(1)) + 1, 6)
-        const replacement = parsed.createElement("h" + level)
-        for (const attribute of [...heading.attributes]) replacement.setAttribute(attribute.name, attribute.value)
-        replacement.innerHTML = heading.innerHTML
-        heading.replaceWith(replacement)
-      }
-    }
-
-    if (options.images) for (const image of [...parsed.querySelectorAll<HTMLImageElement>("img[src]")]) {
-      const source = image.getAttribute("src") ?? ""
-      try {
-        let response: Response | undefined
-        let lastError = "not found"
-        for (const candidate of resolveAssetCandidates(source, doc)) {
-          try {
-            const attempt = await fetch(candidate, { mode: "cors", credentials: "same-origin", cache: "no-store" })
-            if (attempt.ok) { response = attempt; break }
-            lastError = "HTTP " + attempt.status + " " + candidate
-          } catch (error) {
-            lastError = error instanceof Error ? error.message : String(error)
-          }
-        }
-        if (!response) throw new Error(lastError)
-        const blob = await response.blob()
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader()
-          reader.onload = () => resolve(String(reader.result))
-          reader.onerror = () => reject(reader.error)
-          reader.readAsDataURL(blob)
-        })
-        image.src = dataUrl
-        image.removeAttribute("srcset")
-      } catch (error) {
-        console.warn("TDOC Export: PDF image could not be embedded; keeping original URL", source, error)
-        // Keep the original URL as a fallback instead of silently deleting content.
-        image.alt = image.alt || "Изображение: " + source
-      }
-    }
-
-    const tocEntries = [
-      { title: doc.title, level: 1, href: docAnchor(doc.slug) },
-      ...[...parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")]
-        .map(heading => ({
-          title: heading.textContent?.trim() ?? "",
-          level: Number(heading.tagName.slice(1)),
-          href: heading.id,
-        }))
-        .filter(entry => entry.title && entry.href),
-    ]
-
-    const titleAlias = '<span id="' + escapeAttr(headingAnchor(doc.slug, doc.title)) + '"></span>'
-    const section = '<section class="tdoc-export-page ' + (index ? "tdoc-export-break" : "") + '">' +
-      '<h1 id="' + escapeAttr(docAnchor(doc.slug)) + '">' + titleAlias + escapeHtml(doc.title) + '</h1>' +
-      parsed.body.innerHTML + '</section>'
-    return { doc, section, tocEntries }
-  }))
-
-  const toc = options.toc
-    ? '<nav class="tdoc-export-toc"><h1>Содержание</h1><ol>' +
-      prepared.flatMap(item => item.tocEntries).map(entry =>
-        '<li class="toc-level-' + entry.level + '"><a href="#' + escapeAttr(entry.href) + '">' +
-        escapeHtml(entry.title) + '</a></li>',
-      ).join("") +
-      '</ol></nav>'
-    : ""
-
-  const css = [
-    "@page{size:A4;margin:0}",
-    "*{box-sizing:border-box}",
-    "html,body{margin:0;padding:0}",
-    'body{padding:' + theme.margins[0] + 'mm ' + theme.margins[1] + 'mm ' + theme.margins[2] + 'mm ' + theme.margins[3] + 'mm;color:' + theme.color + ';font-family:"' + theme.font + '",Arial,sans-serif;font-size:' + theme.fontSize + ';line-height:1.5}',
-    'h1{font-size:' + (theme.headings.get(1)?.size ?? "20pt") + ';color:' + (theme.headings.get(1)?.color ?? "#26384A") + '}',
-    'h2{font-size:' + (theme.headings.get(2)?.size ?? "16pt") + ';color:' + (theme.headings.get(2)?.color ?? "#365B78") + '}',
-    'h3{font-size:' + (theme.headings.get(3)?.size ?? "13pt") + '}',
-    "img{display:block;max-width:100%!important;max-height:250mm!important;width:auto!important;height:auto!important;object-fit:contain;margin:6px auto;break-inside:avoid;page-break-inside:avoid}",
-    'table{border-collapse:collapse;width:100%;table-layout:fixed}td,th{border:1px solid ' + theme.tableBorder + ';padding:' + theme.tablePadding + ';vertical-align:middle;overflow-wrap:anywhere}th{background:' + theme.tableHeader + '}',
-    '.tdoc-export-figure,.tdoc-export-figure tr,.tdoc-export-figure td,.tdoc-export-figure th{border:0!important;border-width:0!important;border-style:hidden!important;border-color:transparent!important;outline:0!important;box-shadow:none!important;background:transparent!important}',
-    '.tdoc-export-figure{width:100%;margin:0;padding:0;border:0!important;border-collapse:collapse!important;background:transparent}',
-    '.tdoc-export-figure td,.tdoc-export-figure th{ text-align:center!important;vertical-align:middle!important }',
-    '.tdoc-export-figure td p,.tdoc-export-figure th p,.tdoc-export-figure td div,.tdoc-export-figure th div{ text-align:center!important }',
-    '.tdoc-export-figure img{display:block;margin-left:auto!important;margin-right:auto!important}',
-    "pre{white-space:pre-wrap;background:#f3f3f3;padding:8px}blockquote{border-left:3px solid #aaa;margin-left:0;padding-left:12px}",
-    ".tdoc-export-break{break-before:page;page-break-before:always}",
-    ".tdoc-export-toc{break-after:page;page-break-after:always}",
-    ".tdoc-export-toc ol{list-style:none;margin:0;padding:0}",
-    ".tdoc-export-toc li{margin:0 0 .25em}",
-    ".tdoc-export-toc .toc-level-2{margin-left:1.25em}",
-    ".tdoc-export-toc .toc-level-3{margin-left:2.5em}",
-    ".tdoc-export-toc .toc-level-4{margin-left:3.75em}",
-    ".tdoc-export-toc .toc-level-5{margin-left:5em}",
-    ".tdoc-export-toc .toc-level-6{margin-left:6.25em}",
-    "@media print{#tdoc-pdf-print-top,#tdoc-pdf-print-bottom{display:none!important}}",
-    "a{color:inherit;text-decoration:underline}",
-    "tr,img,pre{break-inside:avoid}",
-    ".katex{white-space:normal}",
-    ".katex-mathml{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}",
-    ".katex-html{display:inline!important}",
-  ].join("\n")
-
-  const stylesheet = mathCssUrl ? '<link rel="stylesheet" href="' + escapeAttr(mathCssUrl) + '">' : ""
-  const html = '<!doctype html><html><head><meta charset="utf-8"><title>' +
-    escapeHtml(makeFilename(docs, "pdf")) + '</title>' + stylesheet +
-    '<style>' + css + '</style></head><body>' +
-    '<div id="tdoc-pdf-print-top" style="position:relative;z-index:9999;padding:12px;margin:0 0 16px;background:#33856E;color:#fff;text-align:center;font:16px Arial,sans-serif">' +
-    '<button onclick="window.focus();window.print()" style="padding:10px 22px;border:0;border-radius:6px;background:#fff;color:#245f50;font-weight:600;cursor:pointer"><strong>Сохранить как PDF</strong></button>' +
-    '<span style="margin-left:12px">В диалоге печати выберите «Сохранить как PDF»</span></div>' +
-    toc + prepared.map(item => item.section).join("") +
-    '<div id="tdoc-pdf-print-bottom" style="position:relative;z-index:9999;padding:12px;margin:16px 0 0;background:#33856E;color:#fff;text-align:center;font:16px Arial,sans-serif">' +
-    '<button onclick="window.focus();window.print()" style="padding:10px 22px;border:0;border-radius:6px;background:#fff;color:#245f50;font-weight:600;cursor:pointer"><strong>Сохранить как PDF</strong></button>' +
-    '<span style="margin-left:12px">В диалоге печати выберите «Сохранить как PDF»</span></div>' +
-    '<script>window.addEventListener("load", async () => {' +
-    'await Promise.all(Array.from(document.images).map(img => img.decode().catch(() => undefined)));' +
-    'if (document.fonts && document.fonts.ready) await document.fonts.ready;' +
-    'setTimeout(() => { window.focus(); window.print(); }, 350);' +
-    '});<\\/script></body></html>'
-
-  printWindow.document.open()
-  printWindow.document.write(html)
-  printWindow.document.close()
+  // PDF is rendered from the exact DOCX blob used by the Word export path.
+  const docxBlob = await buildDocxBlob(docs, options, theme, links)
+  const bodyContainer = document.createElement("div")
+  const styleContainer = document.createElement("div")
+  bodyContainer.style.position = "fixed"
+  bodyContainer.style.left = "-100000px"
+  bodyContainer.style.top = "0"
+  bodyContainer.style.width = "210mm"
+  bodyContainer.style.background = "#ffffff"
+  document.body.append(styleContainer, bodyContainer)
+  try {
+    if (document.fonts?.load) await document.fonts.load("11pt Plumb")
+    await renderDocxPreview(docxBlob, bodyContainer, styleContainer, {
+      className: "docx", inWrapper: true, breakPages: true, paginate: true,
+      ignoreLastRenderedPageBreak: false, renderHeaders: true, renderFooters: true,
+      renderFootnotes: true, renderEndnotes: true, useBase64URL: true, experimental: true,
+      fonts: [
+        { name: theme.font, src: "local('Plumb Regular')", weight: 400 },
+        { name: theme.font, src: "local('Plumb Medium')", weight: 500 },
+        { name: theme.font, src: "local('Plumb Bold')", weight: 700 },
+      ],
+    } as any)
+    const stylesheet = customCssUrl ? '<link rel="stylesheet" href="' + escapeAttr(new URL(customCssUrl, location.href).href) + '">' : ""
+    const printStyles = [
+      "@page{size:A4;margin:0}",
+      "html,body{margin:0!important;padding:0!important;background:#fff!important}",
+      ".docx-wrapper{padding:0!important;background:#fff!important}",
+      ".docx{margin:0 auto!important;box-shadow:none!important}",
+      "@media print{html,body{background:#fff!important}.docx-wrapper{padding:0!important;background:#fff!important}.docx{margin:0!important;box-shadow:none!important}}",
+    ].join("\n")
+    const html = '<!doctype html><html><head><meta charset="utf-8"><title>' +
+      escapeHtml(makeFilename(docs, "pdf")) + '</title>' + stylesheet +
+      '<style>' + styleContainer.innerHTML + '</style><style>' + printStyles + '</style></head><body>' +
+      bodyContainer.innerHTML +
+      '<script>window.addEventListener("load", async () => {' +
+      'await Promise.all(Array.from(document.images).map(img => img.decode().catch(() => undefined)));' +
+      'if (document.fonts && document.fonts.ready) await document.fonts.ready;' +
+      'setTimeout(() => { window.focus(); window.print(); }, 350);' +
+      '});</script></body></html>'
+    printWindow.document.open()
+    printWindow.document.write(html)
+    printWindow.document.close()
+  } finally {
+    bodyContainer.remove()
+    styleContainer.remove()
+  }
 }
-
 function headingLevel(level: number) {
   return [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3,
-    HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6][level - 1]
+    HeadingLevel.HEADING_4][Math.max(1, Math.min(level, 4)) - 1]
 }
 function mmToTwip(mm: number) { return Math.round(mm * 56.6929) }
 function ptToTwip(pt: number) { return Math.round(pt * 20) }

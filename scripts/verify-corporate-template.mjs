@@ -1,0 +1,39 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+
+const source = readFileSync(new URL("../src/client.ts", import.meta.url), "utf8")
+const theme = readFileSync(new URL("../themes/export-theme.xml", import.meta.url), "utf8")
+const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))
+
+assert.match(theme, /family="Plumb"/)
+assert.match(theme, /size="11pt"/)
+assert.match(theme, /top="20mm" right="15mm" bottom="20mm" left="30mm"/)
+assert.match(theme, /header-background="#808080" header-color="#FFFFFF"/)
+assert.match(theme, /font-size="9pt"/)
+assert.match(source, /const CORPORATE_LOGO_PNG_BASE64 = "([^"]+)"/)
+
+const logoBase64 = source.match(/const CORPORATE_LOGO_PNG_BASE64 = "([^"]+)"/)?.[1]
+assert.ok(logoBase64, "Corporate header logo is missing")
+const logo = Buffer.from(logoBase64, "base64")
+assert.deepEqual([...logo.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], "Header logo is not a valid PNG")
+
+assert.match(source, /new Header\(/)
+assert.match(source, /Дата формирования/)
+assert.match(source, /PageNumber\.CURRENT/)
+assert.match(source, /buildDocxBlob\(/)
+assert.match(source, /renderDocxPreview\(docxBlob/)
+
+assert.ok(source.includes("local('Plumb Regular')"), "Local Plumb font registration is missing")
+assert.match(source, /maxRasterHeight = 1170/)
+assert.match(source, /canvas\.width \* 96 \/ 200/)
+assert.match(source, /TdocFigureCaption/)
+assert.ok(source.includes("new DocxMath({ children: mathParts })"), "Native Office Math generation is missing")
+assert.match(source, /TdocTableHeader/)
+assert.match(source, /headingStyleRange: "1-4"/)
+assert.ok(pkg.dependencies["@apollo-design/docx-preview"], "DOCX preview dependency is missing")
+
+for (const removedField of ["Наименование документа", "Наименование продукта", "Обозначение документа", "Версия документа"]) {
+  assert.ok(!source.includes(removedField), `Legacy header field remains: ${removedField}`)
+}
+
+console.log("Corporate DOCX/PDF template checks passed.")

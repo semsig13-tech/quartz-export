@@ -8,3 +8,6 @@
   outline-offset: 2px;
 }
 .tdoc-export-primary { background: var(--secondary); color: #fff; }
+
+/* Corporate typography: documents and DOCX previews use the Plumb family. */
+.docx, .docx-wrapper { font-family: "Plumb", Arial, sans-serif; }
