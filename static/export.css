@@ -9,18 +9,5 @@
 }
 .tdoc-export-primary { background: var(--secondary); color: #fff; }
 
-/* Corporate Plumb family extracted from the font archive in the supplied DOCX. */
-@font-face {
-  font-family: "Plumb";
-  src: url(data:font/woff2;base64,PLUMB_REGULAR_PLACEHOLDER) format("woff2");
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Plumb";
-  src: url(data:font/woff2;base64,PLUMB_BOLD_PLACEHOLDER) format("woff2");
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-}
+/* Corporate typography: documents and DOCX previews use the Plumb family. */
+.docx, .docx-wrapper { font-family: "Plumb", Arial, sans-serif; }
