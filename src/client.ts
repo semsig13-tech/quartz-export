@@ -1122,7 +1122,7 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
   }
 
   if (options.toc) {
-    blocks.push(new Paragraph({ text: "Содержание", style: "TdocHeading1" }))
+    blocks.push(new Paragraph({ text: "Содержание", style: "TdocContentsTitle" }))
     blocks.push(new TableOfContents("Содержание", {
       hyperlink: true, headingStyleRange: "1-4",
       cachedEntries: prepared.flatMap(item => item.tocEntries),
@@ -1264,7 +1264,7 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
           paragraph: { spacing: { after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
         },
         {
-          id: "TdocHeading1", name: "Заголовок 1 корпоративный", basedOn: "Heading1",
+          id: "TdocContentsTitle", name: "Заголовок содержания", basedOn: "Normal",
           run: { font: theme.font, size: 30, bold: true, color: "000000" },
           paragraph: { spacing: { before: 720, after: 200, line: 276, lineRule: "auto" }, keepNext: true, keepLines: true },
         },
