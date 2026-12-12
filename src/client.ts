@@ -48,6 +48,8 @@ type Theme = {
   tableCaptionSize: string
   tableFontSize: string
   tableHeaderColor: string
+  headerFontSize: string
+  headerLabel: string
   headings: Map<number, { size?: string; color?: string; before?: string; after?: string }>
   tableBorder: string
   tableHeader: string
@@ -680,6 +682,7 @@ async function loadTheme(url?: string): Promise<Theme> {
     figureCaptionBefore: 10, figureCaptionAfter: 18, figureCaptionSize: "9pt",
     tableCaptionBefore: 3, tableCaptionAfter: 6, tableCaptionSize: "9pt",
     tableFontSize: "9pt", tableHeaderColor: "#FFFFFF",
+    headerFontSize: "10pt", headerLabel: "Дата формирования",
     headings: new Map(), tableBorder: "#000000", tableHeader: "#808080", tablePadding: "4.5pt",
   }
   if (!url) return theme
@@ -727,6 +730,11 @@ async function loadTheme(url?: string): Promise<Theme> {
         after: node.getAttribute("after") ?? undefined,
       })
     })
+    const headerSettings = xml.querySelector("document > header")
+    if (headerSettings) {
+      theme.headerFontSize = headerSettings.getAttribute("font-size") ?? theme.headerFontSize
+      theme.headerLabel = headerSettings.getAttribute("date-label") ?? theme.headerLabel
+    }
     const table = xml.querySelector("document > table")
     if (table) {
       theme.tableBorder = table.getAttribute("border-color") ?? theme.tableBorder
@@ -1136,7 +1144,7 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
     children: [new Table({
       rows: [new TableRow({ children: [
         new TableCell({
-          children: [new Paragraph({ style: "TdocHeader", text: "Дата формирования: " + dateText })],
+          children: [new Paragraph({ style: "TdocHeader", text: theme.headerLabel + ": " + dateText })],
           width: { size: 75, type: WidthType.PERCENTAGE },
           margins: { top: 0, bottom: 0, left: 0, right: 0 }, borders: noBorders,
         }),
@@ -1246,7 +1254,7 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
         },
         {
           id: "TdocHeader", name: "Колонтитул", basedOn: "Normal",
-          run: { font: theme.font, size: 20, color: "000000" },
+          run: { font: theme.font, size: ptToHalfPoint(theme.headerFontSize), color: "000000" },
           paragraph: { spacing: { after: 0 }, indent: { firstLine: 0 } },
         },
       ],
@@ -1354,7 +1362,12 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
             width: { size: cellWidth, type: WidthType.PERCENTAGE },
             columnSpan: colspan,
             rowSpan: rowspan,
-            margins: { top: 90, bottom: 90, left: 90, right: 90 },
+            margins: {
+              top: ptToTwip(parseFloat(theme.tablePadding)),
+              bottom: ptToTwip(parseFloat(theme.tablePadding)),
+              left: ptToTwip(parseFloat(theme.tablePadding)),
+              right: ptToTwip(parseFloat(theme.tablePadding)),
+            },
             verticalAlign: "center",
             shading: isHeaderCell ? { fill: theme.tableHeader.replace("#", "") } : undefined,
             // Explicit cell-level borders override Word's default table style.
@@ -1630,8 +1643,8 @@ async function exportPdf(
       ignoreLastRenderedPageBreak: false, renderHeaders: true, renderFooters: true,
       renderFootnotes: true, renderEndnotes: true, useBase64URL: true, experimental: true,
     } as any)
-    const stylesheet = customCssUrl ? '<link rel="stylesheet" href="' + escapeAttr(customCssUrl) + '">' : ""
-    const mathStylesheet = mathCssUrl ? '<link rel="stylesheet" href="' + escapeAttr(mathCssUrl) + '">' : ""
+    const stylesheet = customCssUrl ? '<link rel="stylesheet" href="' + escapeAttr(new URL(customCssUrl, location.href).href) + '">' : ""
+    const mathStylesheet = mathCssUrl ? '<link rel="stylesheet" href="' + escapeAttr(new URL(mathCssUrl, location.href).href) + '">' : ""
     const printStyles = [
       "@page{size:A4;margin:0}",
       "html,body{margin:0!important;padding:0!important;background:#fff!important}",
@@ -1647,7 +1660,7 @@ async function exportPdf(
       'await Promise.all(Array.from(document.images).map(img => img.decode().catch(() => undefined)));' +
       'if (document.fonts && document.fonts.ready) await document.fonts.ready;' +
       'setTimeout(() => { window.focus(); window.print(); }, 350);' +
-      '});<\\/script></body></html>'
+      '});</script></body></html>'
     printWindow.document.open()
     printWindow.document.write(html)
     printWindow.document.close()
