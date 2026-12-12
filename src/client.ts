@@ -412,7 +412,7 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
         await exportDocx(selected, options, theme, linkContext)
         setStatus("DOCX сформирован.")
       } else {
-        await exportPdf(selected, options, theme, linkContext, printWindow!, cfg.mathCss, cfg.customCss)
+        await exportPdf(selected, options, theme, linkContext, printWindow!, cfg.customCss)
         setStatus("Документ подготовлен. В окне печати выберите «Сохранить как PDF».")
       }
     } catch (error) {
@@ -1652,7 +1652,7 @@ async function imageDimensions(bytes: Uint8Array, mime: string): Promise<{ width
 
 async function exportPdf(
   docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext,
-  printWindow: Window, mathCssUrl?: string, customCssUrl?: string,
+  printWindow: Window, customCssUrl?: string,
 ) {
   // PDF is rendered from the exact DOCX blob used by the Word export path.
   const docxBlob = await buildDocxBlob(docs, options, theme, links)
@@ -1677,7 +1677,6 @@ async function exportPdf(
       ],
     } as any)
     const stylesheet = customCssUrl ? '<link rel="stylesheet" href="' + escapeAttr(new URL(customCssUrl, location.href).href) + '">' : ""
-    const mathStylesheet = mathCssUrl ? '<link rel="stylesheet" href="' + escapeAttr(new URL(mathCssUrl, location.href).href) + '">' : ""
     const printStyles = [
       "@page{size:A4;margin:0}",
       "html,body{margin:0!important;padding:0!important;background:#fff!important}",
@@ -1686,7 +1685,7 @@ async function exportPdf(
       "@media print{html,body{background:#fff!important}.docx-wrapper{padding:0!important;background:#fff!important}.docx{margin:0!important;box-shadow:none!important}}",
     ].join("\n")
     const html = '<!doctype html><html><head><meta charset="utf-8"><title>' +
-      escapeHtml(makeFilename(docs, "pdf")) + '</title>' + stylesheet + mathStylesheet +
+      escapeHtml(makeFilename(docs, "pdf")) + '</title>' + stylesheet +
       '<style>' + styleContainer.innerHTML + '</style><style>' + printStyles + '</style></head><body>' +
       bodyContainer.innerHTML +
       '<script>window.addEventListener("load", async () => {' +
