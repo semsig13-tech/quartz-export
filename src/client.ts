@@ -56,6 +56,8 @@ type Theme = {
   tablePadding: string
 }
 
+const CORPORATE_LOGO_PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAKsAAAAkBAMAAAAEINcnAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAwUExURf///8zh3arMx3eupWakmrvW0t3r6e719JnCvBFxYgBnV0SQhCJ7bVWajzOFeYi4saZGi1gAAAABJRU5ErkJggg=="
+
 let manifestBasePath = ""
 
 // docx's Bookmark wrapper has historically allocated its numeric w:id per instance,
@@ -1140,12 +1142,24 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
     ]),
   ) as any
   const dateText = new Date().toLocaleDateString("ru-RU")
+  const logoBytes = Uint8Array.from(atob(CORPORATE_LOGO_PNG_BASE64), char => char.charCodeAt(0))
   const header = new Header({
     children: [new Table({
       rows: [new TableRow({ children: [
         new TableCell({
-          children: [new Paragraph({ style: "TdocHeader", text: theme.headerLabel + ": " + dateText })],
-          width: { size: 75, type: WidthType.PERCENTAGE },
+          children: [new Paragraph({
+            style: "TdocHeader",
+            children: [new ImageRun({ type: "png", data: logoBytes, transformation: { width: 140, height: 29 } })],
+          })],
+          width: { size: 25, type: WidthType.PERCENTAGE },
+          margins: { top: 0, bottom: 0, left: 0, right: 0 }, borders: noBorders,
+        }),
+        new TableCell({
+          children: [new Paragraph({
+            style: "TdocHeader", alignment: "center",
+            text: theme.headerLabel + ": " + dateText,
+          })],
+          width: { size: 65, type: WidthType.PERCENTAGE },
           margins: { top: 0, bottom: 0, left: 0, right: 0 }, borders: noBorders,
         }),
         new TableCell({
@@ -1158,7 +1172,7 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
               new TextRun({ children: [PageNumber.TOTAL_PAGES] }),
             ],
           })],
-          width: { size: 25, type: WidthType.PERCENTAGE },
+          width: { size: 10, type: WidthType.PERCENTAGE },
           margins: { top: 0, bottom: 0, left: 0, right: 0 }, borders: noBorders,
         }),
       ] })],
