@@ -146,21 +146,25 @@ function mountButton(button: HTMLButtonElement, selector: string) {
   if (!controls.length) return
 
   // Find the lowest shared container for the existing toolbar controls.
-  // The export row is inserted after that container, never inside search/icons.
+  // The export row must be a child of this wrapper: the desktop/mobile styles
+  // target #tdoc-export-toolbar > #tdoc-export-row.
   let toolbarContainer: Element | null = controls[0]
   while (toolbarContainer && !controls.every(el => toolbarContainer!.contains(el))) {
     toolbarContainer = toolbarContainer.parentElement
   }
   if (!toolbarContainer) return
 
+  // Mark the real shared toolbar container so the responsive layout rules apply.
+  toolbarContainer.id = "tdoc-export-toolbar"
+
   let row = document.getElementById("tdoc-export-row")
   if (!row) {
     row = document.createElement("div")
     row.id = "tdoc-export-row"
     row.className = "tdoc-export-row"
-    toolbarContainer.insertAdjacentElement("afterend", row)
-  } else if (!row.isConnected) {
-    toolbarContainer.insertAdjacentElement("afterend", row)
+    toolbarContainer.append(row)
+  } else if (row.parentElement !== toolbarContainer) {
+    toolbarContainer.append(row)
   }
 
   if (button.parentElement !== row) row.append(button)
