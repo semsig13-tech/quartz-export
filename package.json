@@ -59,7 +59,7 @@
       "customCss": "static/export.css",
       "themeXml": "themes/export-theme.xml",
       "includeDrafts": false,
-      "headerImagePath": "static/tdoc-export-header.png"
+      "headerImagePath": "static/header-image.png"
     },
     "configSchema": {
       "manifestPath": {
