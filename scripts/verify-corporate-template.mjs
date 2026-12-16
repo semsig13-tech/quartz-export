@@ -71,6 +71,22 @@ assert.match(source, /return new URL\(resolved\.url, location\.origin\)\.href/, 
 assert.match(source, /targetContainsAnchor\(resolved, heading\)/, "Heading and block bookmark existence must be checked before internal linking")
 assert.match(source, /const normalizedPath = normalizeSlug\(absolutePath \? path : base \+ path\)/, "Unresolved relative links must resolve from the source note folder")
 
+
+assert.match(theme, /level="1"[^>]*indent="0pt"/, "Heading 1 must have no left indent")
+assert.match(theme, /level="2"[^>]*indent="0pt"/, "Heading 2 must align with Heading 1")
+assert.match(theme, /level="3"[^>]*indent="18pt"/, "Heading 3 must be indented")
+assert.match(theme, /level="4"[^>]*indent="36pt"/, "Heading 4 must be indented progressively")
+assert.match(theme, /level="5"[^>]*indent="54pt"/, "Heading 5 must be indented progressively")
+assert.match(theme, /level="6"[^>]*indent="72pt"/, "Heading 6 must be indented progressively")
+assert.match(source, /safeExternalHref\(/, "External DOCX hyperlinks must be sanitized")
+assert.match(source, /event\.origin !== PDF_ENGINE_ORIGIN/, "PDF bridge responses must be checked against the engine origin")
+assert.match(source, /postMessage\(\{ type: "tdoc-pdf-convert"[^\n]+PDF_ENGINE_ORIGIN/, "PDF conversion requests must target the engine origin")
+assert.match(source, /function renderPdfProgress/, "PDF export must show dynamic progress")
+assert.match(source, /previewWindow\.document\.write\(html\)/, "PDF preview must replace the progress page with the final PDF view")
+assert.match(source, /style: "TdocDocumentTitle"/, "Document title must not consume a heading outline level")
+assert.match(source, /headingStyleRange: "1-6"/, "The table of contents must include all six heading levels")
+assert.doesNotMatch(source, /features:\s*\{\s*updateFields:\s*true\s*\}/, "Word must not automatically prompt to update external fields")
+
 console.log("Corporate DOCX/PDF template checks passed.")
 
 assert.match(source, /const columnDemand = Array\(columnCount\)\.fill\(1\)/, "Formula columns must receive width based on their expression length")
