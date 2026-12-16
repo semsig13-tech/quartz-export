@@ -57,3 +57,6 @@ console.log("Corporate DOCX/PDF template checks passed.")
 
 assert.match(source, /const columnDemand = Array\(columnCount\)\.fill\(1\)/, "Formula columns must receive width based on their expression length")
 assert.match(source, /new MathRun\(\{ text, style: "bold"/, "Math in table headers must be bold")
+
+assert.match(source, /function isFigureCaptionCell\(cell: Element\)/, "Figure tables must be detected from explicit caption cells")
+assert.match(source, /\.some\(isFigureCaptionCell\)/, "Tables with images but no numbered figure caption must remain standard tables")
