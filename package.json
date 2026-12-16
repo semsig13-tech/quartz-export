@@ -58,7 +58,8 @@
       "buttonLabel": "Экспорт",
       "customCss": "static/export.css",
       "themeXml": "themes/export-theme.xml",
-      "includeDrafts": false
+      "includeDrafts": false,
+      "headerImagePath": "static/tdoc-export-header.png"
     },
     "configSchema": {
       "manifestPath": {
@@ -84,6 +85,9 @@
       },
       "includeDrafts": {
         "type": "boolean"
+      },
+      "headerImagePath": {
+        "type": "string"
       }
     }
   }
