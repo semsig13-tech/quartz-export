@@ -1362,7 +1362,7 @@ async function applyFigureHeaderMathColor(blob: Blob): Promise<Blob> {
   const pageRefInstructions = [...parsed.getElementsByTagNameNS(wNs, "instrText")]
     .filter(node => /\bPAGEREF\b/i.test(node.textContent ?? ""))
   for (const instruction of pageRefInstructions) {
-    const fieldRun = instruction.parentNode
+    const fieldRun = instruction.parentElement
     if (!fieldRun || fieldRun.localName !== "r") continue
     const fieldChars = [...fieldRun.getElementsByTagNameNS(wNs, "fldChar")]
     if (fieldChars.some(node => node.getAttributeNS(wNs, "fldCharType") === "separate")) continue
