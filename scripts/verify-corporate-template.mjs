@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs"
 
 const source = readFileSync(new URL("../src/client.ts", import.meta.url), "utf8")
 const theme = readFileSync(new URL("../themes/export-theme.xml", import.meta.url), "utf8")
+const indexSource = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8")
+const headerImage = readFileSync(new URL("../static/header-image.png", import.meta.url))
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))
 
 assert.match(theme, /family="Plumb"/)
@@ -11,6 +13,11 @@ assert.match(theme, /top="20mm" right="15mm" bottom="20mm" left="30mm"/)
 assert.match(theme, /header-background="#808080" header-color="#FFFFFF"/)
 assert.match(theme, /font-size="9pt"/)
 assert.match(source, /const CORPORATE_LOGO_PNG_BASE64 = "([^"]+)"/)
+assert.match(source, /async function loadHeaderImage\(url\?: string\)/)
+assert.match(source, /headerImageUrl: cfg\.headerImagePath/)
+assert.match(indexSource, /headerImagePath: "static\/header-image\.png"/)
+assert.match(indexSource, /path\.join\(pluginRoot, "\.\.", headerImagePath\)/)
+assert.deepEqual([...headerImage.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], "Plugin header image is not a valid PNG")
 
 const logoBase64 = source.match(/const CORPORATE_LOGO_PNG_BASE64 = "([^"]+)"/)?.[1]
 assert.ok(logoBase64, "Corporate header logo is missing")
@@ -54,7 +61,7 @@ assert.ok(source.includes('.replace(/[🔴🟠🟡🟢🔵🟣⚫⚪🟤]/gu, ""
 assert.match(source, /new ExternalHyperlink\(\{ link: externalHref/, "Non-exported heading links must remain external links")
 
 assert.match(source, /return \/\^\(\?:Рис\(\?:унок\)\?\\s\*\\\.\?\\s\*\)\\d\+\\b\/i\.test\(text\)/, "Figure captions must accept normal whitespace and punctuation")
-assert.match(source, /pageNumbers: estimatePageNumbersWith\(\{ guess: true \}\)/, "TOC page references must be estimated before PDF conversion")
+assert.match(source, /pageNumbers: \(body, context\) => \{[\s\S]*?repairPageReferenceFieldsInBody\(body\)[\s\S]*?estimatePageNumbersWith\(\{ guess: true \}\)\(body, context\)/, "TOC PAGEREF fields must be repaired before page estimation")\nassert.match(source, /stylesWithLevels: \[new StyleLevel\("TdocDocumentTitle", 1\)\]/, "Document titles must be included in the automatic TOC")\nassert.match(source, /beginDirty: false/, "TOC must not trigger an external-field update prompt")
 assert.match(source, /renderPdfProgress\(previewWindow, "Загружаем шаблон оформления и подготавливаем экспорт…"\)/, "PDF progress must start immediately after opening the preview tab")
 assert.match(source, /function normalizeSlug\(value: string\)[\s\S]*?normalize\("NFC"\)/, "Internal link slugs must be safely decoded and Unicode-normalized")
 assert.match(source, /const basePath = manifestBasePath \?/, "Unresolved links must preserve the portal base path")
