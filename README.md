@@ -36,6 +36,8 @@
       themeXml: themes/export-theme.xml
       headerImagePath: static/header-image.png
       includeDrafts: false
+      enableDocxExport: true
+      enablePdfExport: true
 ```
 
 TDOC устанавливает Git-плагины собственным загрузчиком. Локальная сборка:
@@ -55,6 +57,17 @@ npx quartz build --serve
 - `static/export.css` — стили интерфейса;
 - `static/header-image.png` — изображение колонтитула; параметр `headerImagePath` указывает файл внутри папки плагина, который копируется в портал.
 - `themes/export-theme.xml` — параметры корпоративной темы экспорта.
+
+## Настройка форматов экспорта
+
+Форматы управляются независимо через `options` в `quartz.config.yaml`:
+
+```yaml
+      enableDocxExport: true
+      enablePdfExport: false
+```
+
+Оба параметра по умолчанию включены. Если отключить один формат, он исчезнет из списка выбора; если оставить только один, переключатель формата не показывается. Если оба параметра равны `false`, кнопка экспорта не отображается.
 
 ## Корпоративное оформление
 
