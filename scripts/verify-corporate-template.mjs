@@ -48,3 +48,9 @@ for (const removedField of ["Наименование документа", "На
 }
 
 console.log("Corporate DOCX/PDF template checks passed.")
+
+assert.match(source, /tableHeader: !figureTable && tr === tableRows\[0\]/, "Standard table header rows must repeat across pages")
+assert.match(source, /shading: isHeaderCell \? \{ fill: theme\.tableHeader/, "Image presence must not suppress standard header styling")
+assert.match(source, /const cellStyle = containsImage \? "TdocImage"/, "Images in table cells must use non-clipping image paragraph style")
+assert.match(source, /replace\(\/[🔴🟠🟡🟢🔵🟣⚫⚪🟤]/u, "Markdown editorial circle markers must be omitted")
+assert.match(source, /new ExternalHyperlink\(\{ link: externalHref/, "Non-exported heading links must remain external links")
