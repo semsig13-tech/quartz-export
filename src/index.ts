@@ -15,6 +15,7 @@ const DEFAULTS: Required<TdocExportOptions> = {
   buttonLabel: "Экспорт",
   customCss: "static/export.css",
   themeXml: "themes/export-theme.xml",
+  headerImagePath: "static/tdoc-export-header.png",
 }
 
 function safeAssetPath(value: string, fallback: string): string {
@@ -39,6 +40,7 @@ function makeClientConfig(baseUrl: string, options: {
   customCss: string
   themeXml: string
   mathCss: string
+  headerImagePath: string
 }) {
   return {
     manifestPath: sitePath(baseUrl, options.manifestPath),
@@ -50,6 +52,7 @@ function makeClientConfig(baseUrl: string, options: {
     buttonLabel: options.buttonLabel,
     customCss: options.customCss ? sitePath(baseUrl, options.customCss) : "",
     themeXml: options.themeXml ? sitePath(baseUrl, options.themeXml) : "",
+    headerImagePath: sitePath(baseUrl, options.headerImagePath),
     mathCss: sitePath(baseUrl, "static/katex/katex.min.css"),
   }
 }
@@ -70,6 +73,7 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
   const iconPathDark = safeAssetPath(options.iconPathDark, DEFAULTS.iconPathDark)
   const cssPath = options.customCss ? safeAssetPath(options.customCss, DEFAULTS.customCss) : ""
   const themePath = options.themeXml ? safeAssetPath(options.themeXml, DEFAULTS.themeXml) : ""
+  const headerImagePath = safeAssetPath(options.headerImagePath ?? DEFAULTS.headerImagePath, DEFAULTS.headerImagePath)
 
   return {
     name: "TdocExport",
@@ -145,6 +149,7 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
       await copyAsset(path.join(pluginRoot, "../static/icon-dark.svg"), iconPathDark)
       if (cssPath) await copyAsset(path.join(pluginRoot, "../static/export.css"), cssPath)
       if (themePath) await copyAsset(path.join(pluginRoot, "../themes/export-theme.xml"), themePath)
+      await copyAsset(path.join(pluginRoot, "../static/header-image.png"), headerImagePath)
       // Publish attachments from the active Quartz content directory and the
       // common alternative docs directory. Copy each file explicitly so the
       // output path is always public/media/... rather than public/content/media/...
@@ -187,7 +192,7 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
       const clientConfig = makeClientConfig(baseUrl, {
         manifestPath, iconPath, iconPathLight, iconPathDark, toolbarSelector: options.toolbarSelector,
         explorerSelector: options.explorerSelector, buttonLabel: options.buttonLabel,
-        customCss: cssPath, themeXml: themePath, mathCss: "static/katex/katex.min.css",
+        customCss: cssPath, themeXml: themePath, mathCss: "static/katex/katex.min.css", headerImagePath,
       })
       await writeAsset("static/tdoc-export.js", `window.__TDOC_EXPORT_CONFIG__=${JSON.stringify(clientConfig)};\n${clientBundle}`)
       return outputFiles as any
