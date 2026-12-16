@@ -28,7 +28,7 @@ assert.match(source, /Скачать PDF/)
 assert.ok(source.includes("quartz-export-pdf-engine/bridge.html"), "Hosted LibreOffice PDF bridge URL is missing")
 
 assert.match(source, /maxRasterHeight = maxImageWidthPx < 600 \? 470 : 1170/)
-assert.ok(source.includes('shading: isHeaderCell ? { fill: theme.tableHeader.replace("#", "") } : undefined'), "Image presence must not suppress standard header styling")
+assert.ok(source.includes('shading: figureTable ? { fill: "FFFFFF" } : isHeaderCell ? { fill: theme.tableHeader.replace("#", "") } : undefined'), "Figure cells must be white while standard header shading remains intact")
 assert.match(source, /textOverrides\?\.bold/)
 assert.match(source, /if \(!paragraphText && !runs\.length\) continue/)
 assert.match(source, /spacing: \{ before: 0, after: 0, line: 240, lineRule: "exact" \}/)
@@ -52,6 +52,15 @@ assert.match(source, /shading: isHeaderCell \? \{ fill: theme\.tableHeader/, "Im
 assert.match(source, /const cellStyle = containsImage \? "TdocImage"/, "Images in table cells must use non-clipping image paragraph style")
 assert.ok(source.includes('.replace(/[🔴🟠🟡🟢🔵🟣⚫⚪🟤]/gu, "")'), "Markdown editorial circle markers must be omitted")
 assert.match(source, /new ExternalHyperlink\(\{ link: externalHref/, "Non-exported heading links must remain external links")
+
+assert.match(source, /return \/\^\(\?:Рис\(\?:унок\)\?\\s\*\\\.\?\\s\*\)\\d\+\\b\/i\.test\(text\)/, "Figure captions must accept normal whitespace and punctuation")
+assert.match(source, /pageNumbers: estimatePageNumbersWith\(\{ guess: true \}\)/, "TOC page references must be estimated before PDF conversion")
+assert.match(source, /PDF формируется\.\.\./, "PDF loading page must show the requested progress text")
+assert.match(source, /function normalizeSlug\(value: string\)[\s\S]*?normalize\("NFC"\)/, "Internal link slugs must be safely decoded and Unicode-normalized")
+assert.match(source, /const basePath = manifestBasePath \?/, "Unresolved links must preserve the portal base path")
+assert.match(source, /applyFigureHeaderMathColor/, "Table-header math must be post-processed for white bold formatting")
+assert.match(source, /color\.setAttributeNS\(wNs, w\("val"\), "FFFFFF"\)/, "Table-header Office Math must be white")
+assert.match(source, /bold\.setAttributeNS\(wNs, w\("val"\), "1"\)/, "Table-header Office Math must be bold")
 
 console.log("Corporate DOCX/PDF template checks passed.")
 
