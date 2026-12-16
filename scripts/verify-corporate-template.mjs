@@ -55,7 +55,7 @@ assert.match(source, /new ExternalHyperlink\(\{ link: externalHref/, "Non-export
 
 assert.match(source, /return \/\^\(\?:Рис\(\?:унок\)\?\\s\*\\\.\?\\s\*\)\\d\+\\b\/i\.test\(text\)/, "Figure captions must accept normal whitespace and punctuation")
 assert.match(source, /pageNumbers: estimatePageNumbersWith\(\{ guess: true \}\)/, "TOC page references must be estimated before PDF conversion")
-assert.match(source, /PDF формируется\.\.\./, "PDF loading page must show the requested progress text")
+assert.match(source, /renderPdfProgress\(previewWindow, "Загружаем шаблон оформления и подготавливаем экспорт…"\)/, "PDF progress must start immediately after opening the preview tab")
 assert.match(source, /function normalizeSlug\(value: string\)[\s\S]*?normalize\("NFC"\)/, "Internal link slugs must be safely decoded and Unicode-normalized")
 assert.match(source, /const basePath = manifestBasePath \?/, "Unresolved links must preserve the portal base path")
 assert.match(source, /applyFigureHeaderMathColor/, "Table-header math must be post-processed for white bold formatting")
