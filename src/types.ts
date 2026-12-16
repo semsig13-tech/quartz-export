@@ -33,4 +33,6 @@ export interface TdocExportOptions {
   buttonLabel?: string
   customCss?: string
   themeXml?: string
+  /** Public output path for the header image copied from the plugin's static folder. */
+  headerImagePath?: string
 }
