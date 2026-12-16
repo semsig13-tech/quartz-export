@@ -763,7 +763,9 @@ function normalizeSlug(value: string) {
   return decoded.split(/[?#]/, 1)[0].replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")
     .replace(/\.md$/i, "").normalize("NFC").toLocaleLowerCase()
 }
+function safeDecodeURIComponent(value: string) {
   try { return decodeURIComponent(value) } catch { return value }
+
 }
 // Word bookmark names are restricted: start with a letter and contain only
 // letters, digits or underscores. Hyphens in the previous names caused Word
@@ -1350,6 +1352,7 @@ async function applyFigureHeaderMathColor(blob: Blob): Promise<Blob> {
 function isFigureCaptionCell(cell: Element): boolean {
   const text = (cell.textContent ?? "").replace(/[\u00a0\u202f]/g, " ").trim()
   // Require a numbered caption at the start of the cell; incidental mentions do not classify a table.
+function isFigureTable(table: Element): boolean {
   return /^(?:Рис(?:унок)?\s*\.?\s*)\d+\b/i.test(text)
 }
   // A figure table needs both an image and a dedicated, numbered caption cell.
@@ -1469,7 +1472,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
             width: { size: cellWidth, type: WidthType.PERCENTAGE },
             columnSpan: colspan,
             rowSpan: rowspan,
-            margins: {
+            margins: figureTable ? { top: 0, bottom: 0, left: 0, right: 0 } : {
               top: ptToTwip(parseFloat(theme.tablePadding)),
               bottom: ptToTwip(parseFloat(theme.tablePadding)),
               left: ptToTwip(parseFloat(theme.tablePadding)),
