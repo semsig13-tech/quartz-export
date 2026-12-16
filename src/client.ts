@@ -1368,6 +1368,19 @@ async function applyFigureHeaderMathColor(blob: Blob): Promise<Blob> {
     }
   }
   zip.file("word/document.xml", new XMLSerializer().serializeToString(parsed))
+
+  // Do not ask Word to refresh fields automatically on open. The TOC already
+  // contains cached entries, and all page/heading references are internal.
+  const settingsFile = zip.file("word/settings.xml")
+  if (settingsFile) {
+    const settingsXml = await settingsFile.async("string")
+    const settings = new DOMParser().parseFromString(settingsXml, "application/xml")
+    if (settings.querySelector("parsererror")) throw new Error("Не удалось проверить настройки полей DOCX.")
+    for (const updateFields of [...settings.getElementsByTagNameNS(wNs, "updateFields")]) {
+      updateFields.parentNode?.removeChild(updateFields)
+    }
+    zip.file("word/settings.xml", new XMLSerializer().serializeToString(settings))
+  }
   return await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })
 }
 function isFigureCaptionCell(cell: Element): boolean {
