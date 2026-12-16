@@ -96,7 +96,9 @@ assert.match(source, /renderPdfProgress\(previewWindow, "Загружаем ша
 assert.match(source, /function normalizeSlug\(value: string\)[\s\S]*?normalize\("NFC"\)/, "Internal link slugs must be safely decoded and Unicode-normalized")
 assert.match(source, /const basePath = manifestBasePath \?/, "Unresolved links must preserve the portal base path")
 assert.match(source, /applyFigureHeaderMathColor/, "Table-header math must be post-processed for white bold formatting")
-assert.match(source, /function normalizeComplexFieldRuns\(parsed: XMLDocument, wNs: string\)/, "TOC and PAGEREF complex fields must be normalized into Word-compatible runs")\nassert.match(source, /normalizeComplexFieldRuns\(parsed, wNs\)/, "DOCX XML post-processing must normalize complex field runs")\nassert.match(source, /color\.setAttributeNS\(wNs, w\("val"\), "FFFFFF"\)/, "Table-header Office Math must be white")
+assert.match(source, /function normalizeComplexFieldRuns\(parsed: XMLDocument, wNs: string\)/, "TOC and PAGEREF complex fields must be normalized into Word-compatible runs")
+assert.match(source, /normalizeComplexFieldRuns\(parsed, wNs\)/, "DOCX XML post-processing must normalize complex field runs")
+assert.match(source, /color\.setAttributeNS\(wNs, w\("val"\), "FFFFFF"\)/, "Table-header Office Math must be white")
 assert.match(source, /bold\.setAttributeNS\(wNs, w\("val"\), "1"\)/, "Table-header Office Math must be bold")
 
 assert.match(source, /let nextBookmarkNumericId = 0/, "Bookmark numeric IDs must be allocated document-wide")
