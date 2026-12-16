@@ -15,7 +15,7 @@ const DEFAULTS: Required<TdocExportOptions> = {
   buttonLabel: "Экспорт",
   customCss: "static/export.css",
   themeXml: "themes/export-theme.xml",
-  headerImagePath: "static/tdoc-export-header.png",
+  headerImagePath: "static/header-image.png",
 }
 
 function safeAssetPath(value: string, fallback: string): string {
@@ -149,7 +149,7 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
       await copyAsset(path.join(pluginRoot, "../static/icon-dark.svg"), iconPathDark)
       if (cssPath) await copyAsset(path.join(pluginRoot, "../static/export.css"), cssPath)
       if (themePath) await copyAsset(path.join(pluginRoot, "../themes/export-theme.xml"), themePath)
-      await copyAsset(path.join(pluginRoot, "../static/header-image.png"), headerImagePath)
+      await copyAsset(path.join(pluginRoot, "..", headerImagePath), headerImagePath)
       // Publish attachments from the active Quartz content directory and the
       // common alternative docs directory. Copy each file explicitly so the
       // output path is always public/media/... rather than public/content/media/...
