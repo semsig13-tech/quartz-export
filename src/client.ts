@@ -1682,7 +1682,7 @@ async function imageDimensions(bytes: Uint8Array, mime: string): Promise<{ width
   }
 }
 
-const PDF_ENGINE_BRIDGE_URL = "https://semsig13-tech.github.io/quartz-export/pdf-engine/bridge.html"
+const PDF_ENGINE_BRIDGE_URL = "https://semsig13-tech.github.io/TDOC-copy/pdf-engine/bridge.html"
 
 async function exportPdf(
   docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext,
