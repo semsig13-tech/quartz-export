@@ -1723,7 +1723,7 @@ async function imageDimensions(bytes: Uint8Array, mime: string): Promise<{ width
   }
 }
 
-const PDF_ENGINE_BRIDGE_URL = "https://semsig13-tech.github.io/TDOC-copy/pdf-engine/bridge.html"
+const PDF_ENGINE_BRIDGE_URL = "https://semsig13-tech.github.io/quartz-export-pdf-engine/bridge.html"
 
 async function exportPdf(
   docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext,
@@ -1756,7 +1756,7 @@ async function convertDocxToPdf(docx: Blob, filename: string): Promise<Blob> {
     }
     const timer = window.setTimeout(() => finish(reject, new Error("Истекло время ожидания конвертации PDF. Проверьте подключение к движку и повторите попытку.")), 10 * 60 * 1000)
     const onMessage = (event: MessageEvent) => {
-      if (event.source !== iframe.contentWindow || !event.data) return
+      if (event.source !== iframe.contentWindow || event.origin !== location.origin || !event.data) return
       const data = event.data
       if (data.type === "tdoc-pdf-ready") {
         iframe.contentWindow?.postMessage({ type: "tdoc-pdf-convert", id, name: filename, bytes }, "*", [bytes])
