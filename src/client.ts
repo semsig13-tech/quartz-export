@@ -1360,7 +1360,7 @@ async function applyFigureHeaderMathColor(blob: Blob): Promise<Blob> {
   // docx 9.x can emit PAGEREF without the required separate field marker.
   // Word needs begin -> instruction -> separate -> cached result -> end.
   const pageRefInstructions = [...parsed.getElementsByTagNameNS(wNs, "instrText")]
-    .filter(node => /\\bPAGEREF\\b/i.test(node.textContent ?? ""))
+    .filter(node => /\bPAGEREF\b/i.test(node.textContent ?? ""))
   for (const instruction of pageRefInstructions) {
     const fieldRun = instruction.parentNode
     if (!fieldRun || fieldRun.localName !== "r") continue
