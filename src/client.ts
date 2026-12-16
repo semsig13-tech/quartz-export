@@ -7,6 +7,8 @@ import {
 } from "docx"
 import katex from "katex"
 import { Math as DocxMath, MathRun, MathFraction, MathRadical } from "docx/math"
+import { estimatePageNumbersWith } from "docx/layout"
+import JSZip from "jszip"
 
 declare global {
   interface Window {
@@ -405,7 +407,7 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
       if (format === "pdf") {
         previewWindow = window.open("", "_blank")
         if (!previewWindow) throw new Error("Браузер заблокировал окно предпросмотра. Разрешите всплывающие окна для TDOC.")
-        previewWindow.document.write("<!doctype html><title>Подготовка PDF…</title><p style='font:16px sans-serif;padding:24px'>Подготовка PDF…</p>")
+        previewWindow.document.write("<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><title>PDF формируется...</title></head><body style=\"font:16px Arial,sans-serif;padding:24px\">PDF формируется...</body></html>")
       }
       const theme = await loadTheme(cfg.themeXml)
       const linkContext = createLinkContext(selected, manifest.documents)
@@ -757,9 +759,10 @@ function createLinkContext(selected: Doc[], allDocs: Doc[]): LinkContext {
   }
 }
 function normalizeSlug(value: string) {
-  return decodeURIComponent(value).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").replace(/\.md$/i, "").toLocaleLowerCase()
+  const decoded = safeDecodeURIComponent(value.trim())
+  return decoded.split(/[?#]/, 1)[0].replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")
+    .replace(/\.md$/i, "").normalize("NFC").toLocaleLowerCase()
 }
-function safeDecodeURIComponent(value: string) {
   try { return decodeURIComponent(value) } catch { return value }
 }
 // Word bookmark names are restricted: start with a letter and contain only
@@ -1211,6 +1214,8 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
       children: blocks,
     }],
     features: { updateFields: true },
+    // Populate cached TOC/PAGEREF values before LibreOffice renders the PDF.
+    pageNumbers: estimatePageNumbersWith({ guess: true }),
     styles: {
       default: {
         document: {
@@ -1343,13 +1348,10 @@ async function applyFigureHeaderMathColor(blob: Blob): Promise<Blob> {
   return await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })
 }
 function isFigureCaptionCell(cell: Element): boolean {
-  const text = (cell.textContent ?? "").replace(/[\\u00a0\\u202f]/g, " ").trim()
-  // Require a numbered caption at the start of the cell. A reference to a
-  // figure inside ordinary table prose must not change the table's layout.
-  return /^(?:Рис(?:унок)?\\s*\\.?\\s*)\\d+\\b/i.test(text)
+  const text = (cell.textContent ?? "").replace(/[\u00a0\u202f]/g, " ").trim()
+  // Require a numbered caption at the start of the cell; incidental mentions do not classify a table.
+  return /^(?:Рис(?:унок)?\s*\.?\s*)\d+\b/i.test(text)
 }
-
-function isFigureTable(table: Element): boolean {
   // A figure table needs both an image and a dedicated, numbered caption cell.
   // Image-only tables without a "Рис." caption keep standard table styling.
   return Boolean(table.querySelector("img")) &&
@@ -1446,7 +1448,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
             isHeaderCell ? { bold: true, color: theme.tableHeaderColor.replace("#", "") } : undefined,
           )
           const containsImage = Boolean(cell.querySelector("img"))
-          const isFigureCaption = figureTable && /Рис\s*\./i.test((cell.textContent ?? "").replace(/[\u00a0\u202f]/g, " "))
+          const isFigureCaption = figureTable && isFigureCaptionCell(cell)
           const cellStyle = containsImage ? "TdocImage" : isFigureCaption ? "TdocFigureCaption" : isHeaderCell ? "TdocTableHeader" : "TdocTableText"
           const paragraphs = runs.length
             ? [new Paragraph({
@@ -1474,7 +1476,8 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
               right: ptToTwip(parseFloat(theme.tablePadding)),
             },
             verticalAlign: "center",
-            shading: isHeaderCell ? { fill: theme.tableHeader.replace("#", "") } : undefined,
+            // Figure cells explicitly stay white even if a Word table style supplies a grey default.
+            shading: figureTable ? { fill: "FFFFFF" } : isHeaderCell ? { fill: theme.tableHeader.replace("#", "") } : undefined,
             // Explicit cell-level borders override Word's default table style.
             borders: figureTable
               ? Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [
@@ -1838,7 +1841,7 @@ document.getElementById("close").addEventListener("click",()=>window.close());
 window.addEventListener("beforeunload",()=>URL.revokeObjectURL(pdfUrl));
 </script></body></html>`
   previewWindow.document.open()
-  previewWindow.document.write(html)
+        previewWindow.document.write("<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><title>PDF формируется...</title></head><body style=\"font:16px Arial,sans-serif;padding:24px\">PDF формируется...</body></html>")
   previewWindow.document.close()
 }
 
