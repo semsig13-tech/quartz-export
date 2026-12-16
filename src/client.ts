@@ -54,7 +54,7 @@ type Theme = {
   tablePadding: string
 }
 
-const CORPORATE_LOGO_PNG_BASE64 = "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"
+const CORPORATE_LOGO_PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAF4AAAAPCAYAAABtAHg8AAADQ0lEQVR4nO2WSW8bNxSAvzec0SzabcmLHLiOEXS7tCh67z/oj+2/6HLpoWjQxoHtWLEUjUb7MsMZsofYroE6sAsU0aH6LiQeH4nH7/BIsdZatnx0nE0X8H9lK35DbMVviK34DeH+m2RjLSKCsQZjLCJ/x11H4dwGtjzKg+L70wnnyYDA9fBdj5e9LtoUHNV3+O36Db7rsVuu0J2MMMbyzfEJf/SveR2/4/uvvuXrZ58AkOaal723LLOMLw6PmKyWdEcJtTDktL1PbzLmMonxXZfDepN5uma2XhGVfHbKFd6OR3QaTQBeDfp8vt+hEgRcJjGrLKMehhw1dnEdhzfjIb3JmJ2owkmrTeiVAIjnM5LFnDTXrLSmGgQc1pt0RwlZkbNfq1MLIn6+OKMehLSrNRZpynS9JCr5NKMyrqP4vdfleWuP8XLBSmeEXolmVOZqnPCsuYsArwd9XuwdcD4cUA8jHBGOd1pU/OBp4n88f8UPv/7Cd59+yWlrj58uzmiVqyhxOBu847S1R24M4+WCVqVG6JVoV2u4StEIo7tzSsolzTXJYsZoueBs0KekXHrTMdbCSmdcjYZEvo+IsEhTclPQjMoAXCYxaa7pNHaIZ1POXY/Rck6W59TDiIsk5nwY02k06U8nuI5Dd5xgsXx20EEQFllKspyzzDKm6xXVdcBsvQYsVT/kz/41x7stLpOYdqVG4HkMF3Pi+YxaEOK7Hq1Klf50wov2AfF8hrWWRlgGhMthjC4KjhpNBvMZ7WqNq1HCWmscEfaq9QfFy4f+8VmRk2pNYQ2CIDdt5LaliIC6mVtAfaDNrHRGfzqh7PukWqMcxUpnd+f5rssyywg8DyWCsRZHhDTP8ZRCOe+focJYSq5irTWeUkzXK8qlgCzX1MKIehgxmE0pjCE3BZ5SGGvvRnvTJj1HYbAUhSEtckrKRTmCIBTWAGAtlJRiqTM69Sa96ZjCGFyl0HlO5PvkhQEsIGS5Jir5WKAwBRZwRFhlGcpxONltP138f4mxFrkpE8BiEeTeusER58G1+9yPmnt5Iu9n1loeu4yIwFPybup1RMiNQW73PpL/UPyhfR9F/JZ/sv1Oboit+A2xFb8htuI3xF8VsY6uNmQsCQAAAABJRU5ErkJggg=="
 
 let manifestBasePath = ""
 
@@ -297,8 +297,7 @@ function injectStyles() {
         min-width:40px;max-width:40px;padding:0;gap:0;flex:0 0 40px;justify-content:center;
         border:0 !important;outline:0;box-shadow:none;background:transparent}
       #tdoc-export-button span{display:none !important}
-      #tdoc-export-button img{display:block;width:20px;height:20px;object-fit:contain}
-    }
+      #tdoc-export-button img{display:block;width:20px;height:20px;object-fit:contain}    }
   `
   document.head.append(style)
 }
@@ -597,8 +596,7 @@ function renderTree(root: HTMLElement, docs: Doc[]) {
         escapeAttr(folder.path) + '" ' + (indexSlug ? 'data-index-slug="' + escapeAttr(indexSlug) + '"' : "") +
         ' id="' + id + '"><button class="tdoc-export-disclosure" type="button" aria-label="Развернуть папку" aria-expanded="false">›</button>' +
         '<label for="' + id + '" class="tdoc-export-folder-label">' + escapeHtml(folder.displayName) +
-        '</label></div><div class="tdoc-export-children" hidden>' + renderNode(folder) + '</div></div>'
-    }).join("")
+        '</label></div><div class="tdoc-export-children" hidden>' + renderNode(folder) + '</div></div>'    }).join("")
   }
 
   root.innerHTML = renderNode(rootNode)
@@ -897,8 +895,7 @@ async function markdownHtml(doc: Doc, links: LinkContext, embedDepth = 0) {
     const separator = payload.match(/\\?\|/)
     const splitAt = separator?.index ?? -1
     const rawTarget = (splitAt >= 0 ? payload.slice(0, splitAt) : payload).trim().replace(/\\+$/g, "")
-    const alias = splitAt >= 0 ? payload.slice(splitAt + separator![0].length).trim() : ""
-    const assetPath = rawTarget.split(/[?#]/, 1)[0]
+    const alias = splitAt >= 0 ? payload.slice(splitAt + separator![0].length).trim() : ""    const assetPath = rawTarget.split(/[?#]/, 1)[0]
     if (/\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(assetPath)) {
       const alt = alias || assetPath.split("/").pop() || rawTarget
       return "![" + alt + "](" + resolveAssetUrl(rawTarget, doc) + ")"
@@ -975,7 +972,10 @@ async function markdownHtml(doc: Doc, links: LinkContext, embedDepth = 0) {
   for (const textNode of textNodes) {
     const parent = textNode.parentElement
     if (parent?.closest("code,pre,script,style")) continue
-    textNode.textContent = (textNode.textContent ?? "").replace(/[ \\t]+\\^[A-Za-z0-9_-]+(?=\\s*$)/g, "")
+    textNode.textContent = (textNode.textContent ?? "")
+      .replace(/[ \\t]+\\^[A-Za-z0-9_-]+(?=\\s*$)/g, "")
+      // Colored circles are editorial markers in the Markdown source, not document content.
+      .replace(/[🔴🟠🟡🟢🔵🟣⚫⚪🟤]/gu, "")
   }
   const headingOccurrences = new Map<string, number>()
   parsed.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6").forEach(heading => {
@@ -1159,7 +1159,7 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
         new TableCell({
           children: [new Paragraph({
             style: "TdocHeader",
-            children: [new ImageRun({ type: "png", data: logoBytes, transformation: { width: 140, height: 29 } })],
+            children: [new ImageRun({ type: "png", data: logoBytes, transformation: { width: 140, height: 22 } })],
           })],
           width: { size: 25, type: WidthType.PERCENTAGE },
           margins: { top: 0, bottom: 0, left: 0, right: 0 }, borders: noBorders,
@@ -1197,8 +1197,7 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
           margin: {
             top: mmToTwip(theme.margins[0]), right: mmToTwip(theme.margins[1]),
             bottom: mmToTwip(theme.margins[2]), left: mmToTwip(theme.margins[3]),
-            header: mmToTwip(theme.headerDistance), footer: mmToTwip(theme.headerDistance),
-          },
+            header: mmToTwip(theme.headerDistance), footer: mmToTwip(theme.headerDistance),          },
         },
       },
       headers: { default: header },
@@ -1354,14 +1353,17 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
       for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
         const runs = await inlineRuns(items[itemIndex], doc, includeImages, Boolean(items[itemIndex].id))
         if (!runs.length && !(items[itemIndex].textContent ?? "").trim()) continue
-        if (tag === "ol") runs.unshift(new TextRun({ text: `${itemIndex + 1}. ` }))
-        result.push(new Paragraph({ style: "TdocList", children: runs, bullet: tag === "ul" ? { level: 0 } : undefined }))
+        if (tag === "ol") runs.unshift(new TextRun({ text: `${itemIndex + 1}. `, font: theme.font, size: ptToHalfPoint(theme.fontSize) }))
+        else runs.unshift(new TextRun({ text: "• ", font: theme.font, size: ptToHalfPoint(theme.fontSize) }))
+        result.push(new Paragraph({
+          style: "TdocList", children: runs,
+          indent: { left: ptToTwip(18), hanging: ptToTwip(9) },
+        }))
       }
     } else if (tag === "table") {
       const rows: TableRow[] = []
       const tableRows = [...node.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr")]
       const figureTable = isFigureTable(node)
-      const containsAnyImage = Boolean(node.querySelector("img"))
       const columnCount = Math.max(1, ...tableRows.map(tr => [...tr.children].reduce((sum, cell) => sum + Math.max(1, Number((cell as HTMLTableCellElement).colSpan || 1)), 0)))
       const columnWidth = 100 / columnCount
       for (const tr of tableRows) {
@@ -1378,7 +1380,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
           )
           const containsImage = Boolean(cell.querySelector("img"))
           const isFigureCaption = figureTable && /Рис\s*\./i.test((cell.textContent ?? "").replace(/[\u00a0\u202f]/g, " "))
-          const cellStyle = isFigureCaption ? "TdocFigureCaption" : isHeaderCell ? "TdocTableHeader" : "TdocTableText"
+          const cellStyle = containsImage ? "TdocImage" : isFigureCaption ? "TdocFigureCaption" : isHeaderCell ? "TdocTableHeader" : "TdocTableText"
           const paragraphs = runs.length
             ? [new Paragraph({
                 style: cellStyle,
@@ -1405,7 +1407,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
               right: ptToTwip(parseFloat(theme.tablePadding)),
             },
             verticalAlign: "center",
-            shading: isHeaderCell && !containsAnyImage ? { fill: theme.tableHeader.replace("#", "") } : undefined,
+            shading: isHeaderCell ? { fill: theme.tableHeader.replace("#", "") } : undefined,
             // Explicit cell-level borders override Word's default table style.
             borders: figureTable
               ? Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [
@@ -1414,7 +1416,14 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
               : undefined,
           }))
         }
-        rows.push(new TableRow({ children: cells, cantSplit: true }))
+        rows.push(new TableRow({
+          children: cells,
+          cantSplit: true,
+          // Repeat only a real header row of a standard table. Figure layouts
+          // (captioned with "Рис.") deliberately never repeat their image row.
+          tableHeader: !figureTable && tr === tableRows[0] &&
+            [...tr.children].some(el => el.tagName === "TH"),
+        }))
       }
       if (node.id) result.push(bookmarkParagraph(node.id))
       if (rows.length) {
@@ -1464,8 +1473,11 @@ async function inlineRuns(
     if (tag === "a") {
       const href = current.getAttribute("href") ?? ""
       const text = current.textContent ?? href
-      if (href.startsWith("#")) runs.push(new InternalHyperlink({ anchor: href.slice(1), children: [new TextRun({ text, color: "0563C1", underline: {} })] }))
-      else runs.push(new ExternalHyperlink({ link: href, children: [new TextRun({ text, color: "0563C1", underline: {} })] }))
+      if (/^#tdoc_/i.test(href)) runs.push(new InternalHyperlink({ anchor: href.slice(1), children: [new TextRun({ text, color: "0563C1", underline: {} })] }))
+      else {
+        const externalHref = href.startsWith("#") ? new URL(href, new URL(doc.url, location.origin)).href : href
+        runs.push(new ExternalHyperlink({ link: externalHref, children: [new TextRun({ text, color: "0563C1", underline: {} })] }))
+      }
       return
     }
     if (tag === "img" && includeImages) {
@@ -1497,8 +1509,7 @@ async function inlineRuns(
           const maxRasterWidth = Math.round(maxPhysicalWidthPx * 200 / 96)
           const maxRasterHeight = maxImageWidthPx < 600 ? 470 : 1170 // ~60 mm in table cells; 148.5 mm for figures
           const factor = Math.min(1, maxRasterWidth / image.naturalWidth, maxRasterHeight / image.naturalHeight)
-          const canvas = document.createElement("canvas")
-          canvas.width = Math.max(1, Math.round(image.naturalWidth * factor))
+          const canvas = document.createElement("canvas")          canvas.width = Math.max(1, Math.round(image.naturalWidth * factor))
           canvas.height = Math.max(1, Math.round(image.naturalHeight * factor))
           const context = canvas.getContext("2d")!
           context.fillStyle = "#ffffff"
