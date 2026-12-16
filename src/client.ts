@@ -1543,7 +1543,7 @@ function safeExternalHref(value: string, doc: Doc): string | undefined {
   // Never write markup fragments or unsupported schemes into DOCX relationships.
   const cleaned = value.trim()
     .replace(/<[^>]*$/s, "")
-    .replace(/<span\\b[\\s\\S]*$/i, "")
+    .replace(/<span\b[\s\S]*$/i, "")
     .replace(/&lt;span\\b[\\s\\S]*$/i, "")
     .trim()
   if (!cleaned) return undefined
