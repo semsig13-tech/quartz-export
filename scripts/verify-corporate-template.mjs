@@ -48,7 +48,7 @@ for (const removedField of ["Наименование документа", "На
 }
 
 assert.match(source, /tableHeader: !figureTable && tr === tableRows\[0\]/, "Standard table header rows must repeat across pages")
-assert.match(source, /shading: isHeaderCell \? \{ fill: theme\.tableHeader/, "Image presence must not suppress standard header styling")
+assert.match(source, /shading: figureTable \? \{ fill: "FFFFFF" \} : isHeaderCell \? \{ fill: theme\.tableHeader/, "Figure-specific white fill must not alter ordinary table headers")
 assert.match(source, /const cellStyle = containsImage \? "TdocImage"/, "Images in table cells must use non-clipping image paragraph style")
 assert.ok(source.includes('.replace(/[🔴🟠🟡🟢🔵🟣⚫⚪🟤]/gu, "")'), "Markdown editorial circle markers must be omitted")
 assert.match(source, /new ExternalHyperlink\(\{ link: externalHref/, "Non-exported heading links must remain external links")
