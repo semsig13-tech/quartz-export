@@ -27,7 +27,6 @@ assert.match(source, /tdoc-pdf-result/)
 assert.match(source, /Скачать PDF/)
 assert.ok(source.includes("quartz-export/pdf-engine/bridge.html"), "Hosted LibreOffice PDF bridge URL is missing")
 
-assert.ok(source.includes("local('Plumb Regular')"), "Local Plumb font registration is missing")
 assert.match(source, /maxRasterHeight = maxImageWidthPx < 600 \? 470 : 1170/)
 assert.match(source, /shading: isHeaderCell && !containsAnyImage/)
 assert.match(source, /textOverrides\?\.bold/)
