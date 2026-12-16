@@ -1366,13 +1366,35 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
       const tableRows = [...node.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr")]
       const figureTable = isFigureTable(node)
       const columnCount = Math.max(1, ...tableRows.map(tr => [...tr.children].reduce((sum, cell) => sum + Math.max(1, Number((cell as HTMLTableCellElement).colSpan || 1)), 0)))
-      const columnWidth = 100 / columnCount
+      // Give formula-heavy columns additional width instead of forcing long
+      // Office Math expressions into the same width as short label columns.
+      const columnDemand = Array(columnCount).fill(1) as number[]
+      if (tableRows.some(tr => tr.querySelector(".katex"))) {
+        for (const tr of tableRows) {
+          let demandIndex = 0
+          for (const cell of [...tr.children].filter((el): el is HTMLTableCellElement => /^(TH|TD)$/.test(el.tagName))) {
+            const span = Math.max(1, cell.colSpan || 1)
+            const latexLength = [...cell.querySelectorAll('annotation[encoding="application/x-tex"]')]
+              .reduce((sum, annotation) => sum + (annotation.textContent?.trim().length ?? 0), 0)
+            if (latexLength) {
+              const demand = Math.min(3, Math.max(1, latexLength / 18))
+              for (let column = demandIndex; column < Math.min(columnCount, demandIndex + span); column++) {
+                columnDemand[column] = Math.max(columnDemand[column], demand / span)
+              }
+            }
+            demandIndex += span
+          }
+        }
+      }
+      const totalDemand = columnDemand.reduce((sum, value) => sum + value, 0)
+      const columnWidths = columnDemand.map(value => value / totalDemand * 100)
       for (const tr of tableRows) {
         const cells: TableCell[] = []
+        let columnIndex = 0
         for (const cell of [...tr.children].filter((el): el is HTMLTableCellElement => /^(TH|TD)$/.test(el.tagName))) {
           const colspan = Math.max(1, cell.colSpan || 1)
           const rowspan = Math.max(1, cell.rowSpan || 1)
-          const cellWidth = Math.max(1, columnWidth * colspan)
+          const cellWidth = Math.max(1, columnWidths.slice(columnIndex, columnIndex + colspan).reduce((sum, width) => sum + width, 0))
           const isHeaderCell = cell.tagName === "TH"
           const runs = await inlineRuns(
             cell, doc, includeImages, true,
@@ -1416,6 +1438,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
                 ])) as any
               : undefined,
           }))
+          columnIndex += colspan
         }
         rows.push(new TableRow({
           children: cells,
@@ -1467,7 +1490,7 @@ async function inlineRuns(
     if (current.classList.contains("katex")) {
       const annotation = current.querySelector('annotation[encoding="application/x-tex"]')
       const latex = annotation?.textContent?.trim() || current.textContent?.trim() || ""
-      const mathParts = latexToMathComponents(latex)
+      const mathParts = latexToMathComponents(latex, textOverrides)
       if (mathParts.length) runs.push(new DocxMath({ children: mathParts }))
       return
     }
@@ -1552,7 +1575,10 @@ async function inlineRuns(
   return runs
 }
 
-function latexToMathComponents(source: string): any[] {
+function latexToMathComponents(source: string, textOverrides?: { bold?: boolean; color?: string }): any[] {
+  const mathRun = (text: string) => textOverrides?.bold
+    ? new MathRun({ text, style: "bold" as const })
+    : new MathRun(text)
   // Preserve a real stacked Office Math fraction instead of flattening
   // \frac{Uном}{\sqrt{3}} into the plain-text form Uном/√(3).
   const input = source.trim()
@@ -1575,12 +1601,12 @@ function latexToMathComponents(source: string): any[] {
     const [denominator, afterDenominator] = readGroup(afterNumerator)
     if (numerator && denominator && !input.slice(afterDenominator).trim()) {
       return [new MathFraction({
-        numerator: [new MathRun(latexToWordMath(numerator))],
-        denominator: [new MathRun(latexToWordMath(denominator))],
+        numerator: [mathRun(latexToWordMath(numerator))],
+        denominator: [mathRun(latexToWordMath(denominator))],
       })]
     }
   }
-  return [new MathRun(latexToWordMath(input))]
+  return [mathRun(latexToWordMath(input))]
 }
 
 function latexToWordMath(source: string): string {
