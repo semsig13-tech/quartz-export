@@ -59,7 +59,9 @@
       "customCss": "static/export.css",
       "themeXml": "themes/export-theme.xml",
       "includeDrafts": false,
-      "headerImagePath": "static/header-image.png"
+      "headerImagePath": "static/header-image.png",
+      "enablePdfExport": true,
+      "enableDocxExport": true
     },
     "configSchema": {
       "manifestPath": {
@@ -88,6 +90,12 @@
       },
       "headerImagePath": {
         "type": "string"
+      }
+      ,"enablePdfExport": {
+        "type": "boolean"
+      },
+      "enableDocxExport": {
+        "type": "boolean"
       }
     }
   }
