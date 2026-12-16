@@ -142,30 +142,34 @@ async function boot(cfg: NonNullable<typeof config>) {
 
 function mountButton(button: HTMLButtonElement, selector: string) {
   const selectors = selector.split(",").map(s => s.trim()).filter(Boolean)
-  const controls = selectors.map(s => document.querySelector(s)).filter((el): el is Element => !!el)
-  if (!controls.length) return
 
-  // Anchor the export row to the toolbar controls, but never promote the
-  // entire document body to a toolbar. Some Quartz layouts render search,
-  // theme and reader controls in separate wrappers; their only common
-  // ancestor can otherwise be <body>, which would turn the whole page into
-  // a flex toolbar and make the export control effectively disappear.
-  const anchor = controls.find(el => el.matches(".readermode"))
-    ?? controls.find(el => el.matches(".darkmode"))
-    ?? controls.find(el => el.matches(".search"))
-    ?? controls[0]
-  let toolbarContainer: Element = anchor.parentElement ?? anchor
+  // Resolve every matching control, not just the first match: Quartz can
+  // render duplicate/hidden search controls and SPA navigation can replace
+  // toolbar nodes after the exporter has initialized.
+  const controls = selectors.flatMap((s) => [...document.querySelectorAll(s)])
+    .filter((el): el is HTMLElement => el instanceof HTMLElement && el.getClientRects().length > 0)
 
-  // Climb only while the next ancestor still contains every control and is
-  // not the document root. This preserves the normal shared-toolbar layout
-  // without ever assigning toolbar styles to body or html.
-  while (
-    toolbarContainer.parentElement
-    && toolbarContainer.parentElement !== document.body
-    && toolbarContainer.parentElement !== document.documentElement
-    && controls.every(el => toolbarContainer.parentElement!.contains(el))
-  ) {
-    toolbarContainer = toolbarContainer.parentElement
+  // Quartz groups toolbar components inside a .flex-component wrapper. Put
+  // the export row directly into that group so it participates in the same
+  // responsive layout as search, theme and reader-mode controls.
+  const toolbarGroup = controls
+    .map((el) => el.closest(".flex-component"))
+    .find((group): group is HTMLElement => Boolean(group) && controls.every((el) => group!.contains(el)))
+
+  // If the configured controls are not all in one Flex group, use their
+  // closest shared header. The header is a stable fallback across Quartz
+  // layouts and is preferable to changing the layout of #quartz-body/body.
+  const sharedHeader = controls
+    .map((el) => el.closest("header"))
+    .find((header): header is HTMLElement => Boolean(header) && controls.every((el) => header!.contains(el)))
+  const toolbarContainer = toolbarGroup ?? sharedHeader ?? document.querySelector<HTMLElement>("header")
+
+  // Do not silently drop the button when a selector changes in a Quartz
+  // update. A header fallback keeps the control visible until selectors are
+  // corrected, while never assigning toolbar styles to body or html.
+  if (!toolbarContainer) {
+    console.warn("TDOC Export: no toolbar/header found; export button was not mounted.")
+    return
   }
 
   toolbarContainer.id = "tdoc-export-toolbar"
