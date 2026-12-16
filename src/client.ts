@@ -24,6 +24,8 @@ declare global {
       themeXml?: string
       mathCss?: string
       headerImagePath?: string
+      enablePdfExport?: boolean
+      enableDocxExport?: boolean
     }
   }
 }
@@ -79,6 +81,7 @@ const config = window.__TDOC_EXPORT_CONFIG__
 if (config) void boot(config).catch(err => console.warn("TDOC Export disabled; site remains available.", err))
 
 async function boot(cfg: NonNullable<typeof config>) {
+  if (cfg.enablePdfExport === false && cfg.enableDocxExport === false) return
   if (document.getElementById("tdoc-export-button")) return
 
   // The export control must remain visible even if the manifest or optional
@@ -163,7 +166,9 @@ function mountButton(button: HTMLButtonElement, selector: string) {
   const sharedHeader = controls
     .map((el) => el.closest("header"))
     .find((header): header is HTMLElement => Boolean(header) && controls.every((el) => header!.contains(el)))
-  const toolbarContainer = sharedHeader ?? toolbarGroup ?? document.querySelector<HTMLElement>("header")
+  // Prefer Quartz's explicit toolbar flex-group. Using the whole header first
+  // causes the export control to wrap below the toolbar on narrow screens.
+  const toolbarContainer = toolbarGroup ?? sharedHeader ?? document.querySelector<HTMLElement>("header")
 
   // Do not silently drop the button when a selector changes in a Quartz
   // update. A header fallback keeps the control visible until selectors are
@@ -305,21 +310,24 @@ function injectStyles() {
     }
     @media(max-width:800px){
       .tdoc-export-dialog{padding:.9rem}
-      /* Keep the export action on its own full-width row below search/theme/reader controls. */
+      /* Keep search, theme, reader mode and export together in one compact toolbar row. */
       #tdoc-export-toolbar{--tdoc-export-accent:#33856E;display:flex !important;
-        flex-direction:row !important;flex-wrap:wrap !important;align-items:center;width:100% !important}
+        flex-direction:row !important;flex-wrap:nowrap !important;align-items:center;width:100% !important;
+        min-width:0 !important;gap:.35rem}
       #tdoc-export-toolbar .search{flex:1 1 auto !important;width:auto !important;min-width:0 !important}
+      #tdoc-export-toolbar .darkmode,
+      #tdoc-export-toolbar .readermode{flex:0 0 auto !important}
       #tdoc-export-toolbar > #tdoc-export-row{
-        display:flex !important;flex:0 0 100% !important;width:100% !important;max-width:100% !important;
-        min-width:100% !important;margin:.5rem 0 0 !important;padding:0;order:999;
-        align-items:stretch;justify-content:stretch;transform:none
+        display:flex !important;flex:0 0 36px !important;width:36px !important;max-width:36px !important;
+        min-width:36px !important;height:36px !important;margin:0 !important;padding:0;order:999;
+        align-items:center;justify-content:center;transform:none
       }
-      #tdoc-export-button{display:flex !important;flex-direction:row !important;width:100% !important;
-        height:40px !important;min-width:0 !important;max-width:100% !important;padding:.4rem .6rem !important;
-        gap:.4rem !important;flex:1 1 100% !important;justify-content:center;border:1px solid var(--lightgray) !important;
-        outline:0;box-shadow:none;background:var(--light)}
-      #tdoc-export-button span{display:inline !important}
-      #tdoc-export-button img{display:block;width:18px;height:18px;object-fit:contain}
+      #tdoc-export-button{display:flex !important;flex-direction:row !important;width:36px !important;
+        height:36px !important;min-width:36px !important;max-width:36px !important;min-height:36px !important;
+        padding:0 !important;gap:0 !important;flex:0 0 36px !important;align-items:center;justify-content:center;
+        border:0 !important;border-radius:6px !important;outline:0;box-shadow:none;background:transparent !important}
+      #tdoc-export-button span{display:none !important}
+      #tdoc-export-button img{display:block;width:20px;height:20px;object-fit:contain}
     }
   `
   document.head.append(style)
@@ -333,6 +341,13 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
   dialog.setAttribute("role", "dialog")
   dialog.setAttribute("aria-modal", "true")
   dialog.setAttribute("aria-label", "Экспорт документов")
+  const enableDocx = cfg.enableDocxExport !== false
+  const enablePdf = cfg.enablePdfExport !== false
+  const formatControl = enableDocx && enablePdf
+    ? '<label>Формат: <select id="tdoc-export-format"><option value="docx">Word (.docx)</option><option value="pdf">PDF (.pdf)</option></select></label>'
+    : enablePdf
+      ? '<label>Формат: PDF (.pdf)</label>'
+      : '<label>Формат: Word (.docx)</label>'
   dialog.innerHTML = `
     <button class="tdoc-export-close" type="button" aria-label="Закрыть">×</button>
     <h2>Экспорт документов</h2>
@@ -345,9 +360,7 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
     <div class="tdoc-export-tree"></div>
     <section class="tdoc-export-order" aria-label="Порядок документов" hidden><strong>Порядок документов в файле</strong><ol class="tdoc-export-order-list"></ol><p class="tdoc-export-muted">Измените порядок стрелками; он будет использован при экспорте.</p></section>
     <div class="tdoc-export-footer">
-      <label>Формат:
-        <select id="tdoc-export-format"><option value="docx">Word (.docx)</option><option value="pdf">PDF (.pdf)</option></select>
-      </label>
+      ${formatControl}
       <label><input id="tdoc-export-images" type="checkbox" checked> Изображения</label>
       <label><input id="tdoc-export-toc" type="checkbox" checked> Содержание</label>
       <button class="tdoc-export-action tdoc-export-primary" type="button" data-action="export">Экспортировать</button>
@@ -424,7 +437,7 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
         toc: dialog.querySelector<HTMLInputElement>("#tdoc-export-toc")!.checked,
         headerImageUrl: cfg.headerImagePath,
       }
-      const format = dialog.querySelector<HTMLSelectElement>("#tdoc-export-format")!.value
+      const format = dialog.querySelector<HTMLSelectElement>("#tdoc-export-format")?.value ?? (enablePdf && !enableDocx ? "pdf" : "docx")
       // Reserve a tab during the click gesture; browsers block popups after awaits.
       if (format === "pdf") {
         previewWindow = window.open("", "_blank")
