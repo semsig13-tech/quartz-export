@@ -90,8 +90,8 @@
       },
       "headerImagePath": {
         "type": "string"
-      }
-      ,"enablePdfExport": {
+      },
+      "enablePdfExport": {
         "type": "boolean"
       },
       "enableDocxExport": {
