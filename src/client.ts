@@ -1140,7 +1140,7 @@ function repairPageReferenceFieldsInBody(body: any): void {
     if (!node || typeof node !== "object") return
     const runs = node["w:r"]
     if (Array.isArray(runs)) {
-      const instructionIndex = runs.findIndex((child: any) => /\\bPAGEREF\\b/i.test(instructionText(child)))
+      const instructionIndex = runs.findIndex((child: any) => /\bPAGEREF\b/i.test(instructionText(child)))
       const hasSeparate = runs.some((child: any) => fieldType(child) === "separate")
       const endIndex = runs.findIndex((child: any) => fieldType(child) === "end")
       if (instructionIndex >= 0 && !hasSeparate && endIndex > instructionIndex) {
