@@ -62,6 +62,15 @@ assert.match(source, /applyFigureHeaderMathColor/, "Table-header math must be po
 assert.match(source, /color\.setAttributeNS\(wNs, w\("val"\), "FFFFFF"\)/, "Table-header Office Math must be white")
 assert.match(source, /bold\.setAttributeNS\(wNs, w\("val"\), "1"\)/, "Table-header Office Math must be bold")
 
+assert.match(source, /let nextBookmarkNumericId = 0/, "Bookmark numeric IDs must be allocated document-wide")
+assert.match(source, /function uniqueBookmark\([\s\S]*?numericId = \+\+nextBookmarkNumericId/, "Every bookmark pair must use a unique numeric ID")
+assert.match(source, /function bookmarkToken\([\s\S]*?replace\(\/\[\^A-Za-z0-9\]\/g, ""\)/, "Bookmark names must use Word-safe characters")
+assert.match(source, /headingOccurrences\.get\(baseAnchor\)/, "Repeated heading names must receive distinct bookmark IDs")
+assert.match(source, /if \(included && anchorExists\) return "#" \+ anchor/, "Included targets must resolve to document bookmarks")
+assert.match(source, /return new URL\(resolved\.url, location\.origin\)\.href/, "Excluded targets must resolve to their portal page")
+assert.match(source, /targetContainsAnchor\(resolved, heading\)/, "Heading and block bookmark existence must be checked before internal linking")
+assert.match(source, /const normalizedPath = normalizeSlug\(absolutePath \? path : base \+ path\)/, "Unresolved relative links must resolve from the source note folder")
+
 console.log("Corporate DOCX/PDF template checks passed.")
 
 assert.match(source, /const columnDemand = Array\(columnCount\)\.fill\(1\)/, "Formula columns must receive width based on their expression length")
