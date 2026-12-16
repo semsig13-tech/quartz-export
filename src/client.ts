@@ -145,16 +145,29 @@ function mountButton(button: HTMLButtonElement, selector: string) {
   const controls = selectors.map(s => document.querySelector(s)).filter((el): el is Element => !!el)
   if (!controls.length) return
 
-  // Find the lowest shared container for the existing toolbar controls.
-  // The export row must be a child of this wrapper: the desktop/mobile styles
-  // target #tdoc-export-toolbar > #tdoc-export-row.
-  let toolbarContainer: Element | null = controls[0]
-  while (toolbarContainer && !controls.every(el => toolbarContainer!.contains(el))) {
+  // Anchor the export row to the toolbar controls, but never promote the
+  // entire document body to a toolbar. Some Quartz layouts render search,
+  // theme and reader controls in separate wrappers; their only common
+  // ancestor can otherwise be <body>, which would turn the whole page into
+  // a flex toolbar and make the export control effectively disappear.
+  const anchor = controls.find(el => el.matches(".readermode"))
+    ?? controls.find(el => el.matches(".darkmode"))
+    ?? controls.find(el => el.matches(".search"))
+    ?? controls[0]
+  let toolbarContainer: Element = anchor.parentElement ?? anchor
+
+  // Climb only while the next ancestor still contains every control and is
+  // not the document root. This preserves the normal shared-toolbar layout
+  // without ever assigning toolbar styles to body or html.
+  while (
+    toolbarContainer.parentElement
+    && toolbarContainer.parentElement !== document.body
+    && toolbarContainer.parentElement !== document.documentElement
+    && controls.every(el => toolbarContainer.parentElement!.contains(el))
+  ) {
     toolbarContainer = toolbarContainer.parentElement
   }
-  if (!toolbarContainer) return
 
-  // Mark the real shared toolbar container so the responsive layout rules apply.
   toolbarContainer.id = "tdoc-export-toolbar"
 
   let row = document.getElementById("tdoc-export-row")
