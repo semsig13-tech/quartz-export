@@ -1137,9 +1137,14 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
   for (let index = 0; index < prepared.length; index++) {
     const { doc, html } = prepared[index]
     if (index > 0) blocks.push(new Paragraph({ pageBreakBefore: true, text: "" }))
-    blocks.push(bookmarkParagraph(docAnchor(doc.slug)))
-    blocks.push(bookmarkParagraph(headingAnchor(doc.slug, doc.title)))
-    blocks.push(new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun(doc.title)] }))
+    blocks.push(new Paragraph({
+      heading: HeadingLevel.HEADING_1,
+      children: [
+        uniqueBookmark({ id: docAnchor(doc.slug), children: [new TextRun("")] }),
+        uniqueBookmark({ id: headingAnchor(doc.slug, doc.title), children: [new TextRun("")] }),
+        new TextRun(doc.title),
+      ],
+    }))
     blocks.push(...await htmlToDocxBlocks(html, doc, options.images, theme, multipleDocuments ? 1 : 0, true))
   }
 
@@ -1325,16 +1330,15 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
         continue
       }
       const effectiveLevel = level + headingOffset
-      const headingRuns = await inlineRuns(node, doc, includeImages)
-      result.push(bookmarkParagraph(node.id || idFor(doc.slug + headingText)))
+      const headingRuns = await inlineRuns(node, doc, includeImages, true)
       result.push(new Paragraph({
         children: headingRuns.length ? headingRuns : [new TextRun(headingText)],
         ...(effectiveLevel <= 6 ? { heading: headingLevel(effectiveLevel) } : { style: "TdocSubheading" }),
       }))
     } else if (tag === "p" || tag === "blockquote" || tag === "pre") {
-      const runs = await inlineRuns(node, doc, includeImages)
-      if (node.id) result.push(bookmarkParagraph(node.id))
+      const runs = await inlineRuns(node, doc, includeImages, Boolean(node.id))
       const paragraphText = node.textContent?.trim() ?? ""
+      if (!paragraphText && !runs.length) continue
       const paragraphStyle = node.querySelector("img")
         ? "TdocImage"
         : /^таблица\s+\d/i.test(paragraphText)
@@ -1350,7 +1354,8 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
     } else if (tag === "ul" || tag === "ol") {
       const items = [...node.querySelectorAll(":scope > li")]
       for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
-        const runs = await inlineRuns(items[itemIndex], doc, includeImages)
+        const runs = await inlineRuns(items[itemIndex], doc, includeImages, Boolean(items[itemIndex].id))
+        if (!runs.length && !(items[itemIndex].textContent ?? "").trim()) continue
         if (tag === "ol") runs.unshift(new TextRun({ text: `${itemIndex + 1}. ` }))
         result.push(new Paragraph({ style: "TdocList", children: runs, bullet: tag === "ul" ? { level: 0 } : undefined }))
       }
@@ -1358,6 +1363,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
       const rows: TableRow[] = []
       const tableRows = [...node.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tr")]
       const figureTable = isFigureTable(node)
+      const containsAnyImage = Boolean(node.querySelector("img"))
       const columnCount = Math.max(1, ...tableRows.map(tr => [...tr.children].reduce((sum, cell) => sum + Math.max(1, Number((cell as HTMLTableCellElement).colSpan || 1)), 0)))
       const columnWidth = 100 / columnCount
       for (const tr of tableRows) {
@@ -1366,10 +1372,14 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
           const colspan = Math.max(1, cell.colSpan || 1)
           const rowspan = Math.max(1, cell.rowSpan || 1)
           const cellWidth = Math.max(1, columnWidth * colspan)
-          const runs = await inlineRuns(cell, doc, includeImages, true, Math.max(1, Math.floor(612 * cellWidth / 100)))
+          const isHeaderCell = cell.tagName === "TH"
+          const runs = await inlineRuns(
+            cell, doc, includeImages, true,
+            Math.max(1, Math.floor(612 * cellWidth / 100)),
+            isHeaderCell ? { bold: true, color: theme.tableHeaderColor.replace("#", "") } : undefined,
+          )
           const containsImage = Boolean(cell.querySelector("img"))
           const isFigureCaption = figureTable && /Рис\s*\./i.test((cell.textContent ?? "").replace(/[\u00a0\u202f]/g, " "))
-          const isHeaderCell = cell.tagName === "TH"
           const cellStyle = isFigureCaption ? "TdocFigureCaption" : isHeaderCell ? "TdocTableHeader" : "TdocTableText"
           const paragraphs = runs.length
             ? [new Paragraph({
@@ -1397,7 +1407,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
               right: ptToTwip(parseFloat(theme.tablePadding)),
             },
             verticalAlign: "center",
-            shading: isHeaderCell ? { fill: theme.tableHeader.replace("#", "") } : undefined,
+            shading: isHeaderCell && !containsAnyImage ? { fill: theme.tableHeader.replace("#", "") } : undefined,
             // Explicit cell-level borders override Word's default table style.
             borders: figureTable
               ? Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [
@@ -1409,26 +1419,38 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
         rows.push(new TableRow({ children: cells, cantSplit: true }))
       }
       if (node.id) result.push(bookmarkParagraph(node.id))
-      if (rows.length) result.push(new Table({
-        rows,
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        borders: figureTable
-          ? Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [edge, { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }])) as any
-          : Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [edge, { style: BorderStyle.SINGLE, size: 4, color: theme.tableBorder.replace("#", "") }])) as any,
-      }))
+      if (rows.length) {
+        result.push(new Table({
+          rows,
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          borders: figureTable
+            ? Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [edge, { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }])) as any
+            : Object.fromEntries(["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(edge => [edge, { style: BorderStyle.SINGLE, size: 4, color: theme.tableBorder.replace("#", "") }])) as any,
+        }))
+        result.push(new Paragraph({ text: "", spacing: { before: 0, after: 0, line: 240, lineRule: "exact" } }))
+      }
     } else if (tag === "hr") result.push(new Paragraph({ text: " " }))
     else if (node.textContent?.trim()) result.push(new Paragraph({ text: node.textContent.trim() }))
   }
   return result
 }
 
-async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, includeRootBookmark = false, maxImageWidthPx = 624): Promise<any[]> {
+async function inlineRuns(
+  node: Element, doc: Doc, includeImages: boolean, includeRootBookmark = false,
+  maxImageWidthPx = 624, textOverrides?: { bold?: boolean; color?: string },
+): Promise<any[]> {
   const runs: any[] = []
   if (includeRootBookmark && node.id) runs.push(uniqueBookmark({ id: node.id, children: [new TextRun("")] }))
   const visit = async (current: Node, flags = { bold: false, italic: false, code: false }, isRoot = false) => {
     if (current.nodeType === Node.TEXT_NODE) {
       const value = current.textContent ?? ""
-      if (value) runs.push(new TextRun({ text: value, bold: flags.bold, italics: flags.italic, font: flags.code ? "Consolas" : undefined }))
+      if (value) runs.push(new TextRun({
+        text: value,
+        bold: flags.bold || textOverrides?.bold || undefined,
+        italics: flags.italic || undefined,
+        color: textOverrides?.color,
+        font: flags.code ? "Consolas" : undefined,
+      }))
       return
     }
     if (!(current instanceof Element)) return
@@ -1475,7 +1497,7 @@ async function inlineRuns(node: Element, doc: Doc, includeImages: boolean, inclu
           // dimensions at 96 dpi, so scale the pixel dimensions accordingly.
           const maxPhysicalWidthPx = Math.min(624, maxImageWidthPx)
           const maxRasterWidth = Math.round(maxPhysicalWidthPx * 200 / 96)
-          const maxRasterHeight = 1170 // 148.5 mm at 200 dpi (half an A4 page)
+          const maxRasterHeight = maxImageWidthPx < 600 ? 470 : 1170 // ~60 mm in table cells; 148.5 mm for figures
           const factor = Math.min(1, maxRasterWidth / image.naturalWidth, maxRasterHeight / image.naturalHeight)
           const canvas = document.createElement("canvas")
           canvas.width = Math.max(1, Math.round(image.naturalWidth * factor))
