@@ -16,6 +16,8 @@ const DEFAULTS: Required<TdocExportOptions> = {
   customCss: "static/export.css",
   themeXml: "themes/export-theme.xml",
   headerImagePath: "static/header-image.png",
+  enablePdfExport: true,
+  enableDocxExport: true,
 }
 
 function safeAssetPath(value: string, fallback: string): string {
@@ -41,6 +43,8 @@ function makeClientConfig(baseUrl: string, options: {
   themeXml: string
   mathCss: string
   headerImagePath: string
+  enablePdfExport: boolean
+  enableDocxExport: boolean
 }) {
   return {
     manifestPath: sitePath(baseUrl, options.manifestPath),
@@ -53,6 +57,8 @@ function makeClientConfig(baseUrl: string, options: {
     customCss: options.customCss ? sitePath(baseUrl, options.customCss) : "",
     themeXml: options.themeXml ? sitePath(baseUrl, options.themeXml) : "",
     headerImagePath: sitePath(baseUrl, options.headerImagePath),
+    enablePdfExport: options.enablePdfExport,
+    enableDocxExport: options.enableDocxExport,
     mathCss: sitePath(baseUrl, "static/katex/katex.min.css"),
   }
 }
@@ -193,6 +199,7 @@ export const TdocExport: QuartzEmitterPlugin<TdocExportOptions> = (userOptions =
         manifestPath, iconPath, iconPathLight, iconPathDark, toolbarSelector: options.toolbarSelector,
         explorerSelector: options.explorerSelector, buttonLabel: options.buttonLabel,
         customCss: cssPath, themeXml: themePath, mathCss: "static/katex/katex.min.css", headerImagePath,
+        enablePdfExport: options.enablePdfExport, enableDocxExport: options.enableDocxExport,
       })
       await writeAsset("static/tdoc-export.js", `window.__TDOC_EXPORT_CONFIG__=${JSON.stringify(clientConfig)};\n${clientBundle}`)
       return outputFiles as any
