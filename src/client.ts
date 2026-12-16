@@ -895,7 +895,8 @@ async function markdownHtml(doc: Doc, links: LinkContext, embedDepth = 0) {
     const separator = payload.match(/\\?\|/)
     const splitAt = separator?.index ?? -1
     const rawTarget = (splitAt >= 0 ? payload.slice(0, splitAt) : payload).trim().replace(/\\+$/g, "")
-    const alias = splitAt >= 0 ? payload.slice(splitAt + separator![0].length).trim() : ""    const assetPath = rawTarget.split(/[?#]/, 1)[0]
+    const alias = splitAt >= 0 ? payload.slice(splitAt + separator![0].length).trim() : ""
+    const assetPath = rawTarget.split(/[?#]/, 1)[0]
     if (/\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(assetPath)) {
       const alt = alias || assetPath.split("/").pop() || rawTarget
       return "![" + alt + "](" + resolveAssetUrl(rawTarget, doc) + ")"
@@ -1509,7 +1510,8 @@ async function inlineRuns(
           const maxRasterWidth = Math.round(maxPhysicalWidthPx * 200 / 96)
           const maxRasterHeight = maxImageWidthPx < 600 ? 470 : 1170 // ~60 mm in table cells; 148.5 mm for figures
           const factor = Math.min(1, maxRasterWidth / image.naturalWidth, maxRasterHeight / image.naturalHeight)
-          const canvas = document.createElement("canvas")          canvas.width = Math.max(1, Math.round(image.naturalWidth * factor))
+          const canvas = document.createElement("canvas")
+          canvas.width = Math.max(1, Math.round(image.naturalWidth * factor))
           canvas.height = Math.max(1, Math.round(image.naturalHeight * factor))
           const context = canvas.getContext("2d")!
           context.fillStyle = "#ffffff"
