@@ -28,7 +28,7 @@ assert.match(source, /Скачать PDF/)
 assert.ok(source.includes("TDOC-copy/pdf-engine/bridge.html"), "Hosted LibreOffice PDF bridge URL is missing")
 
 assert.match(source, /maxRasterHeight = maxImageWidthPx < 600 \? 470 : 1170/)
-assert.match(source, /shading: isHeaderCell && !containsAnyImage/)
+assert.match(source, /shading: isHeaderCell \\? \\{ fill: theme\\.tableHeader/)
 assert.match(source, /textOverrides\?\.bold/)
 assert.match(source, /if \(!paragraphText && !runs\.length\) continue/)
 assert.match(source, /spacing: \{ before: 0, after: 0, line: 240, lineRule: "exact" \}/)
