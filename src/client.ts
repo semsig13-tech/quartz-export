@@ -1863,7 +1863,7 @@ async function convertDocxToPdf(docx: Blob, filename: string, onStage: (message:
     }
     window.addEventListener("message", onMessage)
     onStage("LibreOffice преобразует документ в PDF. Это может занять некоторое время…")
-    iframe.src = PDF_ENGINE_BRIDGE_URL
+    iframe.src = `${PDF_ENGINE_BRIDGE_URL}?parentOrigin=${encodeURIComponent(location.origin)}`
     document.body.appendChild(iframe)
     iframe.addEventListener("error", () => finish(reject, new Error("Не удалось загрузить PDF-движок. Проверьте доступность GitHub Pages.")), { once: true })
   })
