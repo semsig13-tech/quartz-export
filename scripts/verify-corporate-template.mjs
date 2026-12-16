@@ -25,7 +25,7 @@ assert.match(source, /convertDocxToPdf\(docxBlob/)
 assert.match(source, /LibreOffice/)
 assert.match(source, /tdoc-pdf-result/)
 assert.match(source, /Скачать PDF/)
-assert.ok(source.includes("TDOC-copy/pdf-engine/bridge.html"), "Hosted LibreOffice PDF bridge URL is missing")
+assert.ok(source.includes("quartz-export-pdf-engine/bridge.html"), "Hosted LibreOffice PDF bridge URL is missing")
 
 assert.match(source, /maxRasterHeight = maxImageWidthPx < 600 \? 470 : 1170/)
 assert.ok(source.includes('shading: isHeaderCell ? { fill: theme.tableHeader.replace("#", "") } : undefined'), "Image presence must not suppress standard header styling")
