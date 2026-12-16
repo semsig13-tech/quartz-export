@@ -842,7 +842,7 @@ function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
   }
   // Unresolved wiki targets still belong to this Quartz site. Resolve from its
   // configured base path rather than relative to the current article URL.
-  const normalizedPath = normalizeSlug(path).replace(/^\/+|\/+$/g, "")
+  const normalizedPath = normalizeSlug(absolutePath ? path : base + path).replace(/^\/+|\/+$/g, "")
   const basePath = manifestBasePath ? manifestBasePath.replace(/\/+$/, "") + "/" : "/"
   const sitePath = normalizedPath.split("/").filter(Boolean).map(segment => encodeURIComponent(segment)).join("/")
   const targetUrl = new URL(basePath + sitePath + (sitePath && !/\/index$/i.test(sitePath) ? "/" : ""), location.origin)
