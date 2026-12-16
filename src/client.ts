@@ -1384,6 +1384,31 @@ function bookmarkParagraph(id: string): Paragraph {
   })
 }
 
+function normalizeComplexFieldRuns(parsed: XMLDocument, wNs: string): void {
+  const instructions = [...parsed.getElementsByTagNameNS(wNs, "instrText")]
+  for (const instruction of instructions) {
+    const fieldRun = instruction.parentElement
+    if (!fieldRun || fieldRun.localName !== "r") continue
+    const children = [...fieldRun.children] as Element[]
+    const hasFieldChar = children.some(child => child.localName === "fldChar")
+    if (!hasFieldChar) continue
+    const runChildren = children.filter(child => child.localName !== "rPr")
+    if (runChildren.length < 2) continue
+    const parent = fieldRun.parentNode
+    if (!parent) continue
+    const runProperties = children.find(child => child.localName === "rPr")
+    const replacements = runChildren.map(child => {
+      const run = parsed.createElementNS(wNs, "w:r")
+      if (runProperties) run.appendChild(runProperties.cloneNode(true))
+      run.appendChild(child.cloneNode(true))
+      return run
+    })
+    const next = fieldRun.nextSibling
+    for (const run of replacements) parent.insertBefore(run, next)
+    parent.removeChild(fieldRun)
+  }
+}
+
 async function applyFigureHeaderMathColor(blob: Blob): Promise<Blob> {
   const zip = await JSZip.loadAsync(blob)
   const documentFile = zip.file("word/document.xml")
@@ -1395,43 +1420,10 @@ async function applyFigureHeaderMathColor(blob: Blob): Promise<Blob> {
   const mNs = "http://schemas.openxmlformats.org/officeDocument/2006/math"
   const w = (name: string) => "w:" + name
 
-  // docx 9.x can emit PAGEREF without the required separate field marker.
-  // Word needs begin -> instruction -> separate -> cached result -> end.
-  const pageRefInstructions = [...parsed.getElementsByTagNameNS(wNs, "instrText")]
-    .filter(node => /\bPAGEREF\b/i.test(node.textContent ?? ""))
-  for (const instruction of pageRefInstructions) {
-    const fieldRun = instruction.parentElement
-    if (!fieldRun || fieldRun.localName !== "r") continue
-    const fieldChars = [...fieldRun.getElementsByTagNameNS(wNs, "fldChar")]
-    if (fieldChars.some(node => node.getAttributeNS(wNs, "fldCharType") === "separate")) continue
-    const endChar = fieldChars.find(node => node.getAttributeNS(wNs, "fldCharType") === "end")
-    if (!endChar) continue
-    const cachedValue = [...fieldRun.getElementsByTagNameNS(wNs, "t")]
-      .map(node => node.textContent ?? "").join("") || "1"
-    const parent = fieldRun.parentNode
-    if (!parent) continue
-    endChar.parentNode?.removeChild(endChar)
-    for (const textNode of [...fieldRun.getElementsByTagNameNS(wNs, "t")]) {
-      textNode.parentNode?.removeChild(textNode)
-    }
-    const makeFieldRun = (type: string) => {
-      const run = parsed.createElementNS(wNs, "w:r")
-      const marker = parsed.createElementNS(wNs, "w:fldChar")
-      marker.setAttributeNS(wNs, w("fldCharType"), type)
-      run.appendChild(marker)
-      return run
-    }
-    const separateRun = makeFieldRun("separate")
-    const resultRun = parsed.createElementNS(wNs, "w:r")
-    const resultText = parsed.createElementNS(wNs, "w:t")
-    resultText.textContent = cachedValue
-    resultRun.appendChild(resultText)
-    const endRun = makeFieldRun("end")
-    const next = fieldRun.nextSibling
-    parent.insertBefore(separateRun, next)
-    parent.insertBefore(resultRun, next)
-    parent.insertBefore(endRun, next)
-  }
+  // Word expects complex-field control characters and instructions in distinct runs.
+  // The docx package groups TOC/PAGEREF components into one run; normalize them
+  // before serializing document.xml so Word does not treat the field as corrupt.
+  normalizeComplexFieldRuns(parsed, wNs)
 
   const cells = [...parsed.getElementsByTagNameNS(wNs, "tc")]
   for (const cell of cells) {
