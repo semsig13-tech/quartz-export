@@ -61,7 +61,9 @@ assert.ok(source.includes('.replace(/[🔴🟠🟡🟢🔵🟣⚫⚪🟤]/gu, ""
 assert.match(source, /new ExternalHyperlink\(\{ link: externalHref/, "Non-exported heading links must remain external links")
 
 assert.match(source, /return \/\^\(\?:Рис\(\?:унок\)\?\\s\*\\\.\?\\s\*\)\\d\+\\b\/i\.test\(text\)/, "Figure captions must accept normal whitespace and punctuation")
-assert.match(source, /pageNumbers: \(body, context\) => \{[\s\S]*?repairPageReferenceFieldsInBody\(body\)[\s\S]*?estimatePageNumbersWith\(\{ guess: true \}\)\(body, context\)/, "TOC PAGEREF fields must be repaired before page estimation")\nassert.match(source, /stylesWithLevels: \[new StyleLevel\("TdocDocumentTitle", 1\)\]/, "Document titles must be included in the automatic TOC")\nassert.match(source, /beginDirty: false/, "TOC must not trigger an external-field update prompt")
+assert.match(source, /pageNumbers: \(body, context\) => \{[\s\S]*?repairPageReferenceFieldsInBody\(body\)[\s\S]*?estimatePageNumbersWith\(\{ guess: true \}\)\(body, context\)/, "TOC PAGEREF fields must be repaired before page estimation")
+assert.match(source, /stylesWithLevels: \[new StyleLevel\("TdocDocumentTitle", 1\)\]/, "Document titles must be included in the automatic TOC")
+assert.match(source, /beginDirty: false/, "TOC must not trigger an external-field update prompt")
 assert.match(source, /renderPdfProgress\(previewWindow, "Загружаем шаблон оформления и подготавливаем экспорт…"\)/, "PDF progress must start immediately after opening the preview tab")
 assert.match(source, /function normalizeSlug\(value: string\)[\s\S]*?normalize\("NFC"\)/, "Internal link slugs must be safely decoded and Unicode-normalized")
 assert.match(source, /const basePath = manifestBasePath \?/, "Unresolved links must preserve the portal base path")
