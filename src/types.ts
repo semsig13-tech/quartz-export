@@ -33,6 +33,10 @@ export interface TdocExportOptions {
   buttonLabel?: string
   customCss?: string
   themeXml?: string
+  /** Enable PDF export in the browser dialog. Defaults to true. */
+  enablePdfExport?: boolean
+  /** Enable DOCX export in the browser dialog. Defaults to true. */
+  enableDocxExport?: boolean
   /** Public output path for the header image copied from the plugin's static folder. */
   headerImagePath?: string
 }
