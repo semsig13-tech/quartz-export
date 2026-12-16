@@ -3,7 +3,7 @@ import {
   Document, Packer, Paragraph, TextRun, HeadingLevel,
   ImageRun, Table, TableRow, TableCell, WidthType, BorderStyle, TableOfContents,
   ExternalHyperlink, InternalHyperlink, Bookmark, BookmarkStart, BookmarkEnd,
-  Header, PageNumber,
+  Header, PageNumber, StyleLevel,
 } from "docx"
 import katex from "katex"
 import { Math as DocxMath, MathRun, MathFraction, MathRadical } from "docx/math"
@@ -1121,6 +1121,39 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
   downloadBlob(blob, makeFilename(docs, "docx"))
 }
 
+function repairPageReferenceFieldsInBody(body: any): void {
+  const fieldType = (node: any): string | undefined => {
+    const content = node?.["w:fldChar"]
+    if (!Array.isArray(content)) return undefined
+    const attributes = content.find((part: any) => part && typeof part === "object" && part._attr)?._attr
+    return attributes?.["w:fldCharType"]
+  }
+  const instructionText = (node: any): string => {
+    const content = node?.["w:instrText"]
+    return Array.isArray(content) ? content.filter((part: any) => typeof part === "string").join("") : ""
+  }
+  const visit = (node: any): void => {
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child)
+      return
+    }
+    if (!node || typeof node !== "object") return
+    const runs = node["w:r"]
+    if (Array.isArray(runs)) {
+      const instructionIndex = runs.findIndex((child: any) => /\\bPAGEREF\\b/i.test(instructionText(child)))
+      const hasSeparate = runs.some((child: any) => fieldType(child) === "separate")
+      const endIndex = runs.findIndex((child: any) => fieldType(child) === "end")
+      if (instructionIndex >= 0 && !hasSeparate && endIndex > instructionIndex) {
+        runs.splice(instructionIndex + 1, 0, {
+          "w:fldChar": [{ _attr: { "w:fldCharType": "separate" } }],
+        })
+      }
+    }
+    for (const value of Object.values(node)) visit(value)
+  }
+  visit(body)
+}
+
 async function loadHeaderImage(url?: string): Promise<Uint8Array> {
   if (!url) return Uint8Array.from(atob(CORPORATE_LOGO_PNG_BASE64), char => char.charCodeAt(0))
   const response = await fetch(url, { cache: "no-store" })
@@ -1165,8 +1198,9 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
   if (options.toc) {
     blocks.push(new Paragraph({ text: "Содержание", style: "TdocContentsTitle" }))
     blocks.push(new TableOfContents("Содержание", {
-      hyperlink: true, headingStyleRange: "1-6",
-      cachedEntries: prepared.flatMap(item => item.tocEntries),
+      hyperlink: true,
+      headingStyleRange: "1-6",
+      stylesWithLevels: [new StyleLevel("TdocDocumentTitle", 1)],
       beginDirty: false,
     }))
     blocks.push(new Paragraph({ pageBreakBefore: true, text: "" }))
@@ -1244,7 +1278,11 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
       children: blocks,
     }],
     // Populate cached TOC/PAGEREF values before LibreOffice renders the PDF.
-    pageNumbers: estimatePageNumbersWith({ guess: true }),
+    pageNumbers: (body, context) => {
+      // Insert the missing PAGEREF separator before docx's estimator fills cached page values.
+      repairPageReferenceFieldsInBody(body)
+      return estimatePageNumbersWith({ guess: true })(body, context)
+    },
     styles: {
       default: {
         document: {
