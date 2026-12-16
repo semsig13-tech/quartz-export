@@ -87,6 +87,7 @@ assert.match(source, /previewWindow\.document\.write\(html\)/, "PDF preview must
 assert.match(source, /style: "TdocDocumentTitle"/, "Document title must not consume a heading outline level")
 assert.match(source, /headingStyleRange: "1-6"/, "The table of contents must include all six heading levels")
 assert.doesNotMatch(source, /features:\s*\{\s*updateFields:\s*true\s*\}/, "Word must not automatically prompt to update external fields")
+assert.match(source, /getElementsByTagNameNS\(wNs, "updateFields"\)/, "DOCX post-processing must remove automatic field updates from settings.xml")
 
 console.log("Corporate DOCX/PDF template checks passed.")
 
