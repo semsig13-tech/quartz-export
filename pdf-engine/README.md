@@ -2,9 +2,11 @@
 
 Static browser-side DOCX → PDF converter based on [libreoffice-wasm](https://github.com/eze-paz/libreoffice-wasm), pinned to v0.2.0.
 
-The deployment workflow downloads the upstream engine sources and compressed LibreOffice runtime assets, expands them into the Pages artifact, and publishes this directory at:
+The TDOC-copy preview deployment downloads the upstream engine sources and compressed LibreOffice runtime assets, expands them into the Quartz Pages artifact, and publishes this directory at:
 
-`https://semsig13-tech.github.io/quartz-export/pdf-engine/`
+`https://semsig13-tech.github.io/TDOC-copy/pdf-engine/`
+
+This is a test host. Once conversion is validated, the engine can be moved to a dedicated `tdoc-pdf-engine` repository and the plugin URL updated.
 
 The DOCX is transferred from the TDOC page to a same-origin iframe and converted locally in the browser. No document is uploaded to a server.
 
