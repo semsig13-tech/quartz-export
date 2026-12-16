@@ -8,7 +8,6 @@ import {
 import katex from "katex"
 import { Math as DocxMath, MathRun, MathFraction, MathRadical } from "docx/math"
 import html2canvas from "html2canvas"
-import { renderAsync as renderDocxPreview } from "@apollo-design/docx-preview"
 
 declare global {
   interface Window {
@@ -397,18 +396,18 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
     if (!selected.length) { setStatus("Выберите хотя бы один документ."); return }
     button.disabled = true
     setStatus("Подготовка файлов…")
-    let printWindow: Window | null = null
+    let previewWindow: Window | null = null
     try {
       const options = {
         images: dialog.querySelector<HTMLInputElement>("#tdoc-export-images")!.checked,
         toc: dialog.querySelector<HTMLInputElement>("#tdoc-export-toc")!.checked,
       }
       const format = dialog.querySelector<HTMLSelectElement>("#tdoc-export-format")!.value
-      // Open the print tab directly in the user gesture. Browsers block
-      // window.open after awaited preparation; the original tab flow is reliable.
+      // Reserve a tab during the click gesture; browsers block popups after awaits.
       if (format === "pdf") {
-        printWindow = window.open("", "_blank")
-        if (!printWindow) throw new Error("Браузер заблокировал окно печати. Разрешите всплывающие окна для TDOC.")
+        previewWindow = window.open("", "_blank")
+        if (!previewWindow) throw new Error("Браузер заблокировал окно предпросмотра. Разрешите всплывающие окна для TDOC.")
+        previewWindow.document.write("<!doctype html><title>Подготовка PDF…</title><p style='font:16px sans-serif;padding:24px'>Подготовка PDF…</p>")
       }
       const theme = await loadTheme(cfg.themeXml)
       const linkContext = createLinkContext(selected, manifest.documents)
@@ -416,11 +415,11 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
         await exportDocx(selected, options, theme, linkContext)
         setStatus("DOCX сформирован.")
       } else {
-        await exportPdf(selected, options, theme, linkContext, printWindow!, cfg.customCss)
-        setStatus("Документ подготовлен. В окне печати выберите «Сохранить как PDF».")
+        await exportPdf(selected, options, theme, linkContext, previewWindow!)
+        setStatus("PDF сформирован и открыт в окне предпросмотра.")
       }
     } catch (error) {
-      printWindow?.close();
+      previewWindow?.close();
       console.error(error)
       setStatus(`Ошибка экспорта: ${error instanceof Error ? error.message : String(error)}`)
     } finally {
@@ -1684,57 +1683,85 @@ async function imageDimensions(bytes: Uint8Array, mime: string): Promise<{ width
   }
 }
 
+const PDF_ENGINE_BRIDGE_URL = "https://semsig13-tech.github.io/quartz-export/pdf-engine/bridge.html"
+
 async function exportPdf(
   docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext,
-  printWindow: Window, customCssUrl?: string,
+  previewWindow: Window,
 ) {
-  // PDF is rendered from the exact DOCX blob used by the Word export path.
+  // Always convert the exact intermediate DOCX produced by the Word export path.
   const docxBlob = await buildDocxBlob(docs, options, theme, links)
-  const bodyContainer = document.createElement("div")
-  const styleContainer = document.createElement("div")
-  bodyContainer.style.position = "fixed"
-  bodyContainer.style.left = "-100000px"
-  bodyContainer.style.top = "0"
-  bodyContainer.style.width = "210mm"
-  bodyContainer.style.background = "#ffffff"
-  document.body.append(styleContainer, bodyContainer)
-  try {
-    if (document.fonts?.load) await document.fonts.load("11pt Plumb")
-    await renderDocxPreview(docxBlob, bodyContainer, styleContainer, {
-      className: "docx", inWrapper: true, breakPages: true, paginate: true,
-      ignoreLastRenderedPageBreak: false, renderHeaders: true, renderFooters: true,
-      renderFootnotes: true, renderEndnotes: true, useBase64URL: true, experimental: true,
-      fonts: [
-        { name: theme.font, src: "local('Plumb Regular')", weight: 400 },
-        { name: theme.font, src: "local('Plumb Medium')", weight: 500 },
-        { name: theme.font, src: "local('Plumb Bold')", weight: 700 },
-      ],
-    } as any)
-    const stylesheet = customCssUrl ? '<link rel="stylesheet" href="' + escapeAttr(new URL(customCssUrl, location.href).href) + '">' : ""
-    const printStyles = [
-      "@page{size:A4;margin:0}",
-      "html,body{margin:0!important;padding:0!important;background:#fff!important}",
-      ".docx-wrapper{padding:0!important;background:#fff!important}",
-      ".docx{margin:0 auto!important;box-shadow:none!important}",
-      "@media print{html,body{background:#fff!important}.docx-wrapper{padding:0!important;background:#fff!important}.docx{margin:0!important;box-shadow:none!important}}",
-    ].join("\n")
-    const html = '<!doctype html><html><head><meta charset="utf-8"><title>' +
-      escapeHtml(makeFilename(docs, "pdf")) + '</title>' + stylesheet +
-      '<style>' + styleContainer.innerHTML + '</style><style>' + printStyles + '</style></head><body>' +
-      bodyContainer.innerHTML +
-      '<script>window.addEventListener("load", async () => {' +
-      'await Promise.all(Array.from(document.images).map(img => img.decode().catch(() => undefined)));' +
-      'if (document.fonts && document.fonts.ready) await document.fonts.ready;' +
-      'setTimeout(() => { window.focus(); window.print(); }, 350);' +
-      '});</script></body></html>'
-    printWindow.document.open()
-    printWindow.document.write(html)
-    printWindow.document.close()
-  } finally {
-    bodyContainer.remove()
-    styleContainer.remove()
-  }
+  const pdfBlob = await convertDocxToPdf(docxBlob, makeFilename(docs, "docx"))
+  showPdfPreview(previewWindow, pdfBlob, makeFilename(docs, "pdf"))
 }
+
+async function convertDocxToPdf(docx: Blob, filename: string): Promise<Blob> {
+  const iframe = document.createElement("iframe")
+  iframe.title = "TDOC PDF conversion engine"
+  iframe.style.display = "none"
+  const id = `tdoc-pdf-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  const bytes = await docx.arrayBuffer()
+  return new Promise<Blob>((resolve, reject) => {
+    let settled = false
+    let ready = false
+    const cleanup = () => {
+      clearTimeout(timer)
+      window.removeEventListener("message", onMessage)
+      iframe.remove()
+    }
+    const finish = (callback: (value: any) => void, value: any) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      callback(value)
+    }
+    const timer = window.setTimeout(() => finish(reject, new Error("Истекло время ожидания конвертации PDF. Проверьте подключение к движку и повторите попытку.")), 10 * 60 * 1000)
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== iframe.contentWindow || !event.data) return
+      const data = event.data
+      if (data.type === "tdoc-pdf-ready") {
+        ready = true
+        iframe.contentWindow?.postMessage({ type: "tdoc-pdf-convert", id, name: filename, bytes }, "*", [bytes])
+      } else if (data.type === "tdoc-pdf-result" && data.id === id) {
+        finish(resolve, new Blob([data.bytes], { type: "application/pdf" }))
+      } else if (data.type === "tdoc-pdf-error" && data.id === id) {
+        finish(reject, new Error(data.error || "LibreOffice не смог преобразовать DOCX в PDF."))
+      }
+    }
+    window.addEventListener("message", onMessage)
+    iframe.src = PDF_ENGINE_BRIDGE_URL
+    document.body.appendChild(iframe)
+    iframe.addEventListener("error", () => finish(reject, new Error("Не удалось загрузить PDF-движок. Проверьте доступность GitHub Pages.")), { once: true })
+  })
+}
+
+function showPdfPreview(previewWindow: Window, pdf: Blob, filename: string) {
+  const url = URL.createObjectURL(pdf)
+  const safeName = escapeHtml(filename)
+  const html = `<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${safeName}</title>
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;font:14px Arial,sans-serif;background:#e9ecef}
+.toolbar{height:56px;display:flex;align-items:center;gap:12px;padding:0 18px;background:#fff;border-bottom:1px solid #d6dbe0}
+.toolbar strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button{border:0;border-radius:6px;padding:9px 16px;background:#33856E;color:#fff;font-weight:600;cursor:pointer}
+button.secondary{background:#68737d}iframe{display:block;width:100%;height:calc(100% - 56px);border:0;background:#fff}
+</style></head><body>
+<div class="toolbar"><strong>${safeName}</strong>
+<button id="save">Скачать PDF</button><button class="secondary" id="close">Закрыть</button></div>
+<iframe title="Предпросмотр PDF" src="${url}"></iframe>
+<script>
+const pdfUrl=${JSON.stringify(url)}, fileName=${JSON.stringify(filename)};
+document.getElementById("save").addEventListener("click",()=>{const a=document.createElement("a");a.href=pdfUrl;a.download=fileName;a.click()});
+document.getElementById("close").addEventListener("click",()=>window.close());
+window.addEventListener("beforeunload",()=>URL.revokeObjectURL(pdfUrl));
+</script></body></html>`
+  previewWindow.document.open()
+  previewWindow.document.write(html)
+  previewWindow.document.close()
+}
+
 function headingLevel(level: number) {
   return [
     HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3,
