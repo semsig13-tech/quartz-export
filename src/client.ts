@@ -163,7 +163,7 @@ function mountButton(button: HTMLButtonElement, selector: string) {
   const sharedHeader = controls
     .map((el) => el.closest("header"))
     .find((header): header is HTMLElement => Boolean(header) && controls.every((el) => header!.contains(el)))
-  const toolbarContainer = toolbarGroup ?? sharedHeader ?? document.querySelector<HTMLElement>("header")
+  const toolbarContainer = sharedHeader ?? toolbarGroup ?? document.querySelector<HTMLElement>("header")
 
   // Do not silently drop the button when a selector changes in a Quartz
   // update. A header fallback keeps the control visible until selectors are
@@ -192,13 +192,15 @@ function injectStyles() {
   const style = document.createElement("style")
   style.id = "tdoc-export-styles"
   style.textContent = `
-    #tdoc-export-toolbar{display:flex;flex-direction:row;flex-wrap:wrap !important;
-      box-sizing:border-box;width:100%;max-width:100%;min-width:0}
-    #tdoc-export-toolbar > #tdoc-export-row{display:block;position:relative;
-      box-sizing:border-box;width:100% !important;max-width:100% !important;min-width:0;
-      flex:0 0 100% !important;order:999;margin:.5rem 0 0}
-    .tdoc-export-trigger{display:flex;box-sizing:border-box;width:100%;height:var(--tdoc-export-height,40px);
-      min-width:0;align-items:center;justify-content:center;gap:.4rem;border:1px solid var(--lightgray);
+    #tdoc-export-toolbar{display:flex !important;flex-direction:row !important;flex-wrap:wrap !important;
+      align-items:center;box-sizing:border-box;width:100% !important;max-width:100% !important;min-width:0}
+    #tdoc-export-toolbar > #tdoc-export-row{display:flex !important;position:relative;
+      box-sizing:border-box;width:100% !important;max-width:100% !important;min-width:100% !important;
+      flex:0 0 100% !important;align-self:stretch;order:999;margin:.5rem 0 0}
+    .tdoc-export-trigger{display:flex !important;flex-direction:row !important;box-sizing:border-box;
+      width:100% !important;height:40px !important;min-height:40px;max-height:40px;
+      min-width:0;flex:1 1 100%;align-items:center;justify-content:center;gap:.4rem;
+      white-space:nowrap;border:1px solid var(--lightgray);
       border-radius:8px;padding:.4rem .6rem;background:var(--light);color:var(--dark);
       cursor:pointer;font:inherit;font-size:.9rem}
     .tdoc-export-trigger:hover{background:var(--highlight);border-color:var(--secondary)}
@@ -303,21 +305,22 @@ function injectStyles() {
     }
     @media(max-width:800px){
       .tdoc-export-dialog{padding:.9rem}
-      /* Compact toolbar: search, theme, reader mode and export share one line. */
+      /* Keep the export action on its own full-width row below search/theme/reader controls. */
       #tdoc-export-toolbar{--tdoc-export-accent:#33856E;display:flex !important;
-        flex-direction:row !important;flex-wrap:nowrap !important;align-items:center;
-        justify-content:flex-start !important;column-gap:.5rem !important}
-      #tdoc-export-toolbar .search{flex:1 1 0 !important;width:auto !important;min-width:0 !important}
+        flex-direction:row !important;flex-wrap:wrap !important;align-items:center;width:100% !important}
+      #tdoc-export-toolbar .search{flex:1 1 auto !important;width:auto !important;min-width:0 !important}
       #tdoc-export-toolbar > #tdoc-export-row{
-        display:flex;flex:0 0 40px !important;width:40px !important;max-width:40px !important;
-        min-width:40px;margin:0 !important;padding:0;order:999;align-items:center;justify-content:center;
-        transform:translateX(-10px)
+        display:flex !important;flex:0 0 100% !important;width:100% !important;max-width:100% !important;
+        min-width:100% !important;margin:.5rem 0 0 !important;padding:0;order:999;
+        align-items:stretch;justify-content:stretch;transform:none
       }
-      #tdoc-export-button{display:flex;width:40px;height:var(--tdoc-export-height,40px);
-        min-width:40px;max-width:40px;padding:0;gap:0;flex:0 0 40px;justify-content:center;
-        border:0 !important;outline:0;box-shadow:none;background:transparent}
-      #tdoc-export-button span{display:none !important}
-      #tdoc-export-button img{display:block;width:20px;height:20px;object-fit:contain}    }
+      #tdoc-export-button{display:flex !important;flex-direction:row !important;width:100% !important;
+        height:40px !important;min-width:0 !important;max-width:100% !important;padding:.4rem .6rem !important;
+        gap:.4rem !important;flex:1 1 100% !important;justify-content:center;border:1px solid var(--lightgray) !important;
+        outline:0;box-shadow:none;background:var(--light)}
+      #tdoc-export-button span{display:inline !important}
+      #tdoc-export-button img{display:block;width:18px;height:18px;object-fit:contain}
+    }
   `
   document.head.append(style)
 }
@@ -1161,7 +1164,7 @@ async function loadHeaderImage(url?: string): Promise<Uint8Array> {
   return new Uint8Array(await response.arrayBuffer())
 }
 
-async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext): Promise<Blob> {
+async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext, pdfMode = false): Promise<Blob> {
   nextBookmarkNumericId = 0
   const blocks: any[] = []
   const prepared: Array<{ doc: Doc; html: string; tocEntries: any[] }> = []
@@ -1217,7 +1220,7 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
         new TextRun(doc.title),
       ],
     }))
-    blocks.push(...await htmlToDocxBlocks(html, doc, options.images, theme, 0, true))
+    blocks.push(...await htmlToDocxBlocks(html, doc, options.images, theme, 0, true, pdfMode))
   }
 
   const noBorders = Object.fromEntries(
@@ -1233,7 +1236,10 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
         new TableCell({
           children: [new Paragraph({
             style: "TdocHeader",
-            children: [new ImageRun({ type: "png", data: logoBytes, transformation: { width: 115, height: 24 } })],
+            // Match the source logo's 94:15 aspect ratio and give the header row
+            // enough line height so Word/LibreOffice cannot clip the inline drawing.
+            spacing: { before: 0, after: 0, line: 360, lineRule: "atLeast" },
+            children: [new ImageRun({ type: "png", data: logoBytes, transformation: { width: 115, height: 18.35 } })],
           })],
           width: { size: 25, type: WidthType.PERCENTAGE },
           margins: { top: 0, bottom: 0, left: 0, right: 0 }, borders: noBorders,
@@ -1476,7 +1482,7 @@ function isFigureTable(table: Element): boolean {
     [...table.querySelectorAll("td, th")].some(isFigureCaptionCell)
 }
 
-async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, theme: Theme, headingOffset = 0, skipTitleHeading = false): Promise<any[]> {
+async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, theme: Theme, headingOffset = 0, skipTitleHeading = false, pdfMode = false): Promise<any[]> {
   const parsed = new DOMParser().parseFromString(`<main>${html}</main>`, "text/html")
   const main = parsed.querySelector("main")!
   const result: any[] = []
@@ -1564,6 +1570,7 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
             cell, doc, includeImages, true,
             Math.max(1, Math.floor(612 * cellWidth / 100)),
             isHeaderCell ? { bold: true, color: theme.tableHeaderColor.replace("#", "") } : undefined,
+            pdfMode,
           )
           const containsImage = Boolean(cell.querySelector("img"))
           const isFigureCaption = figureTable && isFigureCaptionCell(cell)
@@ -1652,7 +1659,7 @@ function safeExternalHref(value: string, doc: Doc): string | undefined {
 
 async function inlineRuns(
   node: Element, doc: Doc, includeImages: boolean, includeRootBookmark = false,
-  maxImageWidthPx = 624, textOverrides?: { bold?: boolean; color?: string },
+  maxImageWidthPx = 624, textOverrides?: { bold?: boolean; color?: string }, plainMathInTables = false,
 ): Promise<any[]> {
   const runs: any[] = []
   if (includeRootBookmark && node.id) runs.push(uniqueBookmark({ id: node.id, children: [new TextRun("")] }))
@@ -1675,7 +1682,23 @@ async function inlineRuns(
       const annotation = current.querySelector('annotation[encoding="application/x-tex"]')
       const latex = annotation?.textContent?.trim() || current.textContent?.trim() || ""
       const mathParts = latexToMathComponents(latex, textOverrides)
-      if (mathParts.length) runs.push(new DocxMath({ children: mathParts }))
+      // LibreOffice places simple inline Office Math runs too low inside table cells.
+      // Use Unicode text for simple table formulas in PDF output; keep stacked fractions
+      // as native Office Math. Header formulas use styled text so their white/bold
+      // appearance survives the DOCX-to-PDF conversion engine as well.
+      const plainHeaderMath = Boolean(textOverrides)
+      const plainPdfTableMath = plainMathInTables && !/^\\frac\\s*/.test(latex)
+      if (plainHeaderMath || plainPdfTableMath) {
+        const plainText = latexToWordMath(latex)
+        if (plainText) runs.push(new TextRun({
+          text: plainText,
+          italics: true,
+          bold: textOverrides?.bold || undefined,
+          color: textOverrides?.color,
+        }))
+      } else if (mathParts.length) {
+        runs.push(new DocxMath({ children: mathParts }))
+      }
       return
     }
     if (tag === "a") {
@@ -1915,7 +1938,7 @@ async function exportPdf(
 ) {
   // Always convert the exact intermediate DOCX produced by the Word export path.
   renderPdfProgress(previewWindow, "Подготавливаем документ Word…")
-  const docxBlob = await buildDocxBlob(docs, options, theme, links)
+  const docxBlob = await buildDocxBlob(docs, options, theme, links, true)
   renderPdfProgress(previewWindow, "Документ подготовлен. Запускаем PDF-конвертер…")
   const pdfBlob = await convertDocxToPdf(docxBlob, makeFilename(docs, "docx"), (stage) => renderPdfProgress(previewWindow, stage))
   showPdfPreview(previewWindow, pdfBlob, makeFilename(docs, "pdf"))
