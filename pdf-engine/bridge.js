@@ -19,3 +19,5 @@ window.addEventListener("message", async (event) => {
     send({ type: "tdoc-pdf-error", id, error: error instanceof Error ? error.message : String(error) });
   }
 });
+
+send({ type: "tdoc-pdf-ready" });
