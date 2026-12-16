@@ -54,3 +54,6 @@ assert.ok(source.includes('.replace(/[🔴🟠🟡🟢🔵🟣⚫⚪🟤]/gu, ""
 assert.match(source, /new ExternalHyperlink\(\{ link: externalHref/, "Non-exported heading links must remain external links")
 
 console.log("Corporate DOCX/PDF template checks passed.")
+
+assert.match(source, /const columnDemand = Array\(columnCount\)\.fill\(1\)/, "Formula columns must receive width based on their expression length")
+assert.match(source, /new MathRun\(\{ text, style: "bold"/, "Math in table headers must be bold")
