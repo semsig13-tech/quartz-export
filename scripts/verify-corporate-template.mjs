@@ -80,6 +80,7 @@ assert.match(theme, /level="5"[^>]*indent="54pt"/, "Heading 5 must be indented p
 assert.match(theme, /level="6"[^>]*indent="72pt"/, "Heading 6 must be indented progressively")
 assert.match(source, /safeExternalHref\(/, "External DOCX hyperlinks must be sanitized")
 assert.match(source, /event\.origin !== PDF_ENGINE_ORIGIN/, "PDF bridge responses must be checked against the engine origin")
+assert.match(source, /parentOrigin=\$\{encodeURIComponent\(location\.origin\)\}/, "The portal origin must be passed explicitly to the PDF bridge")
 assert.match(source, /postMessage\(\{ type: "tdoc-pdf-convert"[^\n]+PDF_ENGINE_ORIGIN/, "PDF conversion requests must target the engine origin")
 assert.match(source, /function renderPdfProgress/, "PDF export must show dynamic progress")
 assert.match(source, /previewWindow\.document\.write\(html\)/, "PDF preview must replace the progress page with the final PDF view")
