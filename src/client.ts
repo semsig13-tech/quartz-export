@@ -1703,7 +1703,6 @@ async function convertDocxToPdf(docx: Blob, filename: string): Promise<Blob> {
   const bytes = await docx.arrayBuffer()
   return new Promise<Blob>((resolve, reject) => {
     let settled = false
-    let ready = false
     const cleanup = () => {
       clearTimeout(timer)
       window.removeEventListener("message", onMessage)
@@ -1720,7 +1719,6 @@ async function convertDocxToPdf(docx: Blob, filename: string): Promise<Blob> {
       if (event.source !== iframe.contentWindow || !event.data) return
       const data = event.data
       if (data.type === "tdoc-pdf-ready") {
-        ready = true
         iframe.contentWindow?.postMessage({ type: "tdoc-pdf-convert", id, name: filename, bytes }, "*", [bytes])
       } else if (data.type === "tdoc-pdf-result" && data.id === id) {
         finish(resolve, new Blob([data.bytes], { type: "application/pdf" }))
