@@ -424,7 +424,7 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
       if (format === "pdf") {
         previewWindow = window.open("", "_blank")
         if (!previewWindow) throw new Error("Браузер заблокировал окно предпросмотра. Разрешите всплывающие окна для TDOC.")
-        previewWindow.document.write("<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><title>PDF формируется...</title></head><body style=\"font:16px Arial,sans-serif;padding:24px\">PDF формируется...</body></html>")
+        renderPdfProgress(previewWindow, "Загружаем шаблон оформления и подготавливаем экспорт…")
       }
       const theme = await loadTheme(cfg.themeXml)
       const linkContext = createLinkContext(selected, manifest.documents)
