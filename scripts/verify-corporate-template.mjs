@@ -7,6 +7,34 @@ const indexSource = readFileSync(new URL("../src/index.ts", import.meta.url), "u
 const headerImage = readFileSync(new URL("../static/header-image.png", import.meta.url))
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))
 
+function pngCrc32(buffer) {
+  let crc = 0xffffffff
+  for (const byte of buffer) {
+    crc ^= byte
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0)
+  }
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+function assertValidPng(buffer, label) {
+  assert.deepEqual([...buffer.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], `${label} is not a PNG`)
+  let offset = 8
+  let hasImageData = false
+  let hasEnd = false
+  while (offset < buffer.length) {
+    assert.ok(offset + 12 <= buffer.length, `${label} has a truncated PNG chunk`)
+    const length = buffer.readUInt32BE(offset)
+    const typeAndData = buffer.subarray(offset + 4, offset + 8 + length)
+    const storedCrc = buffer.readUInt32BE(offset + 8 + length)
+    assert.equal(pngCrc32(typeAndData), storedCrc, `${label} has a corrupt ${typeAndData.subarray(0, 4).toString("ascii")} chunk`)
+    const type = typeAndData.subarray(0, 4).toString("ascii")
+    if (type === "IDAT") hasImageData = true
+    if (type === "IEND") { hasEnd = true; offset += 12 + length; break }
+    offset += 12 + length
+  }
+  assert.ok(hasImageData && hasEnd && offset === buffer.length, `${label} has an incomplete PNG structure`)
+}
+
 assert.match(theme, /family="Plumb"/)
 assert.match(theme, /size="11pt"/)
 assert.match(theme, /top="20mm" right="15mm" bottom="20mm" left="30mm"/)
@@ -17,12 +45,12 @@ assert.match(source, /async function loadHeaderImage\(url\?: string\)/)
 assert.match(source, /headerImageUrl: cfg\.headerImagePath/)
 assert.match(indexSource, /headerImagePath: "static\/header-image\.png"/)
 assert.match(indexSource, /path\.join\(pluginRoot, "\.\.", headerImagePath\)/)
-assert.deepEqual([...headerImage.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], "Plugin header image is not a valid PNG")
+assertValidPng(headerImage, "Plugin header image")
 
 const logoBase64 = source.match(/const CORPORATE_LOGO_PNG_BASE64 = "([^"]+)"/)?.[1]
 assert.ok(logoBase64, "Corporate header logo is missing")
 const logo = Buffer.from(logoBase64, "base64")
-assert.deepEqual([...logo.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], "Header logo is not a valid PNG")
+assertValidPng(logo, "Fallback header logo")
 
 assert.match(source, /new Header\(/)
 assert.match(source, /Дата формирования/)
@@ -68,7 +96,7 @@ assert.match(source, /renderPdfProgress\(previewWindow, "Загружаем ша
 assert.match(source, /function normalizeSlug\(value: string\)[\s\S]*?normalize\("NFC"\)/, "Internal link slugs must be safely decoded and Unicode-normalized")
 assert.match(source, /const basePath = manifestBasePath \?/, "Unresolved links must preserve the portal base path")
 assert.match(source, /applyFigureHeaderMathColor/, "Table-header math must be post-processed for white bold formatting")
-assert.match(source, /color\.setAttributeNS\(wNs, w\("val"\), "FFFFFF"\)/, "Table-header Office Math must be white")
+assert.match(source, /function normalizeComplexFieldRuns\(parsed: XMLDocument, wNs: string\)/, "TOC and PAGEREF complex fields must be normalized into Word-compatible runs")\nassert.match(source, /normalizeComplexFieldRuns\(parsed, wNs\)/, "DOCX XML post-processing must normalize complex field runs")\nassert.match(source, /color\.setAttributeNS\(wNs, w\("val"\), "FFFFFF"\)/, "Table-header Office Math must be white")
 assert.match(source, /bold\.setAttributeNS\(wNs, w\("val"\), "1"\)/, "Table-header Office Math must be bold")
 
 assert.match(source, /let nextBookmarkNumericId = 0/, "Bookmark numeric IDs must be allocated document-wide")
