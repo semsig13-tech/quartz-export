@@ -1352,9 +1352,10 @@ async function applyFigureHeaderMathColor(blob: Blob): Promise<Blob> {
 function isFigureCaptionCell(cell: Element): boolean {
   const text = (cell.textContent ?? "").replace(/[\u00a0\u202f]/g, " ").trim()
   // Require a numbered caption at the start of the cell; incidental mentions do not classify a table.
-function isFigureTable(table: Element): boolean {
   return /^(?:Рис(?:унок)?\s*\.?\s*)\d+\b/i.test(text)
 }
+
+function isFigureTable(table: Element): boolean {
   // A figure table needs both an image and a dedicated, numbered caption cell.
   // Image-only tables without a "Рис." caption keep standard table styling.
   return Boolean(table.querySelector("img")) &&
