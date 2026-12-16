@@ -1300,16 +1300,18 @@ function bookmarkParagraph(id: string): Paragraph {
   })
 }
 
+function isFigureCaptionCell(cell: Element): boolean {
+  const text = (cell.textContent ?? "").replace(/[\\u00a0\\u202f]/g, " ").trim()
+  // Require a numbered caption at the start of the cell. A reference to a
+  // figure inside ordinary table prose must not change the table's layout.
+  return /^(?:Рис(?:унок)?\\s*\\.?\\s*)\\d+\\b/i.test(text)
+}
+
 function isFigureTable(table: Element): boolean {
-  // Figure layouts can contain one or several images and may use multiple
-  // columns. Treat a table as a figure layout when it contains images and
-  // at least one caption explicitly marked with "Рис.".
-  if (!table.querySelector("img")) return false
-  // Do not use JavaScript's \\b here: it treats Cyrillic letters as non-word
-  // characters, so a caption beginning with "Рис." was not detected.
-  return [...table.querySelectorAll("td, th")].some(cell => /Рис\s*\./i.test(
-    (cell.textContent ?? "").replace(/[\u00a0\u202f]/g, " "),
-  ))
+  // A figure table needs both an image and a dedicated, numbered caption cell.
+  // Image-only tables without a "Рис." caption keep standard table styling.
+  return Boolean(table.querySelector("img")) &&
+    [...table.querySelectorAll("td, th")].some(isFigureCaptionCell)
 }
 
 async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, theme: Theme, headingOffset = 0, skipTitleHeading = false): Promise<any[]> {
