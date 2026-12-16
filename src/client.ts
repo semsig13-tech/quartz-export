@@ -23,6 +23,7 @@ declare global {
       customCss?: string
       themeXml?: string
       mathCss?: string
+      headerImagePath?: string
     }
   }
 }
@@ -30,7 +31,7 @@ declare global {
 type Doc = { slug: string; title: string; displayName?: string; folderNames?: string[]; folder: string; markdown: string; url: string; isIndex?: boolean; isDraft?: boolean; noteOrder?: number; folderOrder?: number }
 type LinkContext = { selectedSlugs: Set<string>; bySlug: Map<string, Doc> }
 type Manifest = { version: 1; generatedAt: string; siteBaseUrl: string; documents: Doc[] }
-type ExportOptions = { images: boolean; toc: boolean }
+type ExportOptions = { images: boolean; toc: boolean; headerImageUrl?: string }
 type Theme = {
   margins: [number, number, number, number]
   headerDistance: number
@@ -418,6 +419,7 @@ function openDialog(manifest: Manifest, cfg: NonNullable<typeof config>) {
       const options = {
         images: dialog.querySelector<HTMLInputElement>("#tdoc-export-images")!.checked,
         toc: dialog.querySelector<HTMLInputElement>("#tdoc-export-toc")!.checked,
+        headerImageUrl: cfg.headerImagePath,
       }
       const format = dialog.querySelector<HTMLSelectElement>("#tdoc-export-format")!.value
       // Reserve a tab during the click gesture; browsers block popups after awaits.
@@ -1119,6 +1121,13 @@ async function exportDocx(docs: Doc[], options: ExportOptions, theme: Theme, lin
   downloadBlob(blob, makeFilename(docs, "docx"))
 }
 
+async function loadHeaderImage(url?: string): Promise<Uint8Array> {
+  if (!url) return Uint8Array.from(atob(CORPORATE_LOGO_PNG_BASE64), char => char.charCodeAt(0))
+  const response = await fetch(url, { cache: "no-store" })
+  if (!response.ok) throw new Error(`Не удалось загрузить изображение колонтитула: HTTP ${response.status} (${url})`)
+  return new Uint8Array(await response.arrayBuffer())
+}
+
 async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext): Promise<Blob> {
   nextBookmarkNumericId = 0
   const blocks: any[] = []
@@ -1139,12 +1148,13 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
     })
     parsed.querySelectorAll("table").forEach(table => { if (isFigureTable(table)) table.classList.add("tdoc-export-figure") })
     const tocEntries = [
-      { title: doc.title, level: 1, href: docAnchor(doc.slug) },
+      { title: doc.title, level: 1, page: 1, href: docAnchor(doc.slug) },
       ...tocHeadings
         .filter(heading => Number(heading.tagName.slice(1)) <= 6)
         .map(heading => ({
           title: heading.textContent?.trim() ?? "",
           level: Number(heading.tagName.slice(1)),
+          page: 1,
           href: heading.id || headingAnchor(doc.slug, heading.textContent ?? ""),
         }))
         .filter(entry => entry.title),
@@ -1157,6 +1167,7 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
     blocks.push(new TableOfContents("Содержание", {
       hyperlink: true, headingStyleRange: "1-6",
       cachedEntries: prepared.flatMap(item => item.tocEntries),
+      beginDirty: false,
     }))
     blocks.push(new Paragraph({ pageBreakBefore: true, text: "" }))
   }
@@ -1181,14 +1192,14 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
     ]),
   ) as any
   const dateText = new Date().toLocaleDateString("ru-RU")
-  const logoBytes = Uint8Array.from(atob(CORPORATE_LOGO_PNG_BASE64), char => char.charCodeAt(0))
+  const logoBytes = await loadHeaderImage(options.headerImageUrl)
   const header = new Header({
     children: [new Table({
       rows: [new TableRow({ children: [
         new TableCell({
           children: [new Paragraph({
             style: "TdocHeader",
-            children: [new ImageRun({ type: "png", data: logoBytes, transformation: { width: 140, height: 22 } })],
+            children: [new ImageRun({ type: "png", data: logoBytes, transformation: { width: 115, height: 24 } })],
           })],
           width: { size: 25, type: WidthType.PERCENTAGE },
           margins: { top: 0, bottom: 0, left: 0, right: 0 }, borders: noBorders,
@@ -1345,6 +1356,45 @@ async function applyFigureHeaderMathColor(blob: Blob): Promise<Blob> {
   const wNs = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
   const mNs = "http://schemas.openxmlformats.org/officeDocument/2006/math"
   const w = (name: string) => "w:" + name
+
+  // docx 9.x can emit PAGEREF without the required separate field marker.
+  // Word needs begin -> instruction -> separate -> cached result -> end.
+  const pageRefInstructions = [...parsed.getElementsByTagNameNS(wNs, "instrText")]
+    .filter(node => /\\bPAGEREF\\b/i.test(node.textContent ?? ""))
+  for (const instruction of pageRefInstructions) {
+    const fieldRun = instruction.parentNode
+    if (!fieldRun || fieldRun.localName !== "r") continue
+    const fieldChars = [...fieldRun.getElementsByTagNameNS(wNs, "fldChar")]
+    if (fieldChars.some(node => node.getAttributeNS(wNs, "fldCharType") === "separate")) continue
+    const endChar = fieldChars.find(node => node.getAttributeNS(wNs, "fldCharType") === "end")
+    if (!endChar) continue
+    const cachedValue = [...fieldRun.getElementsByTagNameNS(wNs, "t")]
+      .map(node => node.textContent ?? "").join("") || "1"
+    const parent = fieldRun.parentNode
+    if (!parent) continue
+    endChar.parentNode?.removeChild(endChar)
+    for (const textNode of [...fieldRun.getElementsByTagNameNS(wNs, "t")]) {
+      textNode.parentNode?.removeChild(textNode)
+    }
+    const makeFieldRun = (type: string) => {
+      const run = parsed.createElementNS(wNs, "w:r")
+      const marker = parsed.createElementNS(wNs, "w:fldChar")
+      marker.setAttributeNS(wNs, w("fldCharType"), type)
+      run.appendChild(marker)
+      return run
+    }
+    const separateRun = makeFieldRun("separate")
+    const resultRun = parsed.createElementNS(wNs, "w:r")
+    const resultText = parsed.createElementNS(wNs, "w:t")
+    resultText.textContent = cachedValue
+    resultRun.appendChild(resultText)
+    const endRun = makeFieldRun("end")
+    const next = fieldRun.nextSibling
+    parent.insertBefore(separateRun, next)
+    parent.insertBefore(resultRun, next)
+    parent.insertBefore(endRun, next)
+  }
+
   const cells = [...parsed.getElementsByTagNameNS(wNs, "tc")]
   for (const cell of cells) {
     const fill = cell.getElementsByTagNameNS(wNs, "shd").item(0)?.getAttributeNS(wNs, "fill")
