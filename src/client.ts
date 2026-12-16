@@ -7,7 +7,6 @@ import {
 } from "docx"
 import katex from "katex"
 import { Math as DocxMath, MathRun, MathFraction, MathRadical } from "docx/math"
-import html2canvas from "html2canvas"
 
 declare global {
   interface Window {
