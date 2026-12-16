@@ -835,8 +835,14 @@ function resolveWikiTarget(target: string, doc: Doc, links: LinkContext) {
     if (included && anchorExists) return "#" + anchor
     return new URL(resolved.url, location.origin).href + (heading ? "#" + (heading.startsWith("^") ? heading.slice(1) : headingKey(heading)) : "")
   }
-  const sitePath = path.replace(/\.md$/i, "").replace(/\s+/g, "-")
-  return new URL(sitePath + (heading ? "#" + (heading.startsWith("^") ? heading.slice(1) : headingKey(heading)) : ""), new URL(doc.url, location.origin)).href
+  // Unresolved wiki targets still belong to this Quartz site. Resolve from its
+  // configured base path rather than relative to the current article URL.
+  const normalizedPath = normalizeSlug(path).replace(/^\/+|\/+$/g, "")
+  const basePath = manifestBasePath ? manifestBasePath.replace(/\/+$/, "") + "/" : "/"
+  const sitePath = normalizedPath.split("/").filter(Boolean).map(segment => encodeURIComponent(segment)).join("/")
+  const targetUrl = new URL(basePath + sitePath + (sitePath && !/\/index$/i.test(sitePath) ? "/" : ""), location.origin)
+  if (heading) targetUrl.hash = heading.startsWith("^") ? heading.slice(1) : headingKey(heading)
+  return targetUrl.href
 }
 function findEmbeddedDocument(target: string, doc: Doc, links: LinkContext): { doc: Doc; heading?: string } | undefined {
   const [rawPath, rawHeading] = target.split("#", 2)
@@ -1291,7 +1297,8 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
       ],
     },
   })
-  return await Packer.toBlob(docx)
+  const packed = await Packer.toBlob(docx)
+  return await applyFigureHeaderMathColor(packed)
 }
 function bookmarkParagraph(id: string): Paragraph {
   return new Paragraph({
@@ -1300,6 +1307,41 @@ function bookmarkParagraph(id: string): Paragraph {
   })
 }
 
+async function applyFigureHeaderMathColor(blob: Blob): Promise<Blob> {
+  const zip = await JSZip.loadAsync(blob)
+  const documentFile = zip.file("word/document.xml")
+  if (!documentFile) return blob
+  const xml = await documentFile.async("string")
+  const parsed = new DOMParser().parseFromString(xml, "application/xml")
+  if (parsed.querySelector("parsererror")) throw new Error("Не удалось обработать DOCX XML для оформления формул.")
+  const wNs = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+  const mNs = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+  const w = (name: string) => "w:" + name
+  const cells = [...parsed.getElementsByTagNameNS(wNs, "tc")]
+  for (const cell of cells) {
+    const fill = cell.getElementsByTagNameNS(wNs, "shd").item(0)?.getAttributeNS(wNs, "fill")
+    if (fill?.toUpperCase() !== "808080" && fill?.toUpperCase() !== "7F7F7F") continue
+    const formulas = [...cell.getElementsByTagNameNS(mNs, "oMath"), ...cell.getElementsByTagNameNS(mNs, "oMathPara")]
+    for (const formula of formulas) {
+      for (const run of [...formula.getElementsByTagNameNS(mNs, "r")]) {
+        let properties = run.getElementsByTagNameNS(mNs, "rPr").item(0)
+        if (!properties) { properties = parsed.createElementNS(mNs, "m:rPr"); run.insertBefore(properties, run.firstChild) }
+        let control = properties.getElementsByTagNameNS(mNs, "ctrlPr").item(0)
+        if (!control) { control = parsed.createElementNS(mNs, "m:ctrlPr"); properties.appendChild(control) }
+        let runProperties = control.getElementsByTagNameNS(wNs, "rPr").item(0)
+        if (!runProperties) { runProperties = parsed.createElementNS(wNs, "w:rPr"); control.appendChild(runProperties) }
+        let color = runProperties.getElementsByTagNameNS(wNs, "color").item(0)
+        if (!color) { color = parsed.createElementNS(wNs, "w:color"); runProperties.appendChild(color) }
+        color.setAttributeNS(wNs, w("val"), "FFFFFF")
+        let bold = runProperties.getElementsByTagNameNS(wNs, "b").item(0)
+        if (!bold) { bold = parsed.createElementNS(wNs, "w:b"); runProperties.appendChild(bold) }
+        bold.setAttributeNS(wNs, w("val"), "1")
+      }
+    }
+  }
+  zip.file("word/document.xml", new XMLSerializer().serializeToString(parsed))
+  return await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })
+}
 function isFigureCaptionCell(cell: Element): boolean {
   const text = (cell.textContent ?? "").replace(/[\\u00a0\\u202f]/g, " ").trim()
   // Require a numbered caption at the start of the cell. A reference to a
