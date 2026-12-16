@@ -50,7 +50,7 @@ type Theme = {
   tableHeaderColor: string
   headerFontSize: string
   headerLabel: string
-  headings: Map<number, { size?: string; color?: string; before?: string; after?: string }>
+  headings: Map<number, { size?: string; color?: string; before?: string; after?: string; indent?: string }>
   tableBorder: string
   tableHeader: string
   tablePadding: string
@@ -749,6 +749,7 @@ async function loadTheme(url?: string): Promise<Theme> {
         color: node.getAttribute("color") ?? undefined,
         before: node.getAttribute("before") ?? undefined,
         after: node.getAttribute("after") ?? undefined,
+        indent: node.getAttribute("indent") ?? undefined,
       })
     })
     const headerSettings = xml.querySelector("document > header")
@@ -1122,7 +1123,6 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
   nextBookmarkNumericId = 0
   const blocks: any[] = []
   const prepared: Array<{ doc: Doc; html: string; tocEntries: any[] }> = []
-  const multipleDocuments = docs.length > 1
 
   for (const doc of docs) {
     const html = await markdownHtml(doc, links)
@@ -1141,10 +1141,10 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
     const tocEntries = [
       { title: doc.title, level: 1, href: docAnchor(doc.slug) },
       ...tocHeadings
-        .filter(heading => Number(heading.tagName.slice(1)) + (multipleDocuments ? 1 : 0) <= 6)
+        .filter(heading => Number(heading.tagName.slice(1)) <= 6)
         .map(heading => ({
           title: heading.textContent?.trim() ?? "",
-          level: Number(heading.tagName.slice(1)) + (multipleDocuments ? 1 : 0),
+          level: Number(heading.tagName.slice(1)),
           href: heading.id || headingAnchor(doc.slug, heading.textContent ?? ""),
         }))
         .filter(entry => entry.title),
@@ -1165,14 +1165,14 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
     const { doc, html } = prepared[index]
     if (index > 0) blocks.push(new Paragraph({ pageBreakBefore: true, text: "" }))
     blocks.push(new Paragraph({
-      heading: HeadingLevel.HEADING_1,
+      style: "TdocDocumentTitle",
       children: [
         uniqueBookmark({ id: docAnchor(doc.slug), children: [new TextRun("")] }),
         uniqueBookmark({ id: headingAnchor(doc.slug, doc.title), children: [new TextRun("")] }),
         new TextRun(doc.title),
       ],
     }))
-    blocks.push(...await htmlToDocxBlocks(html, doc, options.images, theme, multipleDocuments ? 1 : 0, true))
+    blocks.push(...await htmlToDocxBlocks(html, doc, options.images, theme, 0, true))
   }
 
   const noBorders = Object.fromEntries(
@@ -1232,7 +1232,6 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
       headers: { default: header },
       children: blocks,
     }],
-    features: { updateFields: true },
     // Populate cached TOC/PAGEREF values before LibreOffice renders the PDF.
     pageNumbers: estimatePageNumbersWith({ guess: true }),
     styles: {
@@ -1243,30 +1242,35 @@ async function buildDocxBlob(docs: Doc[], options: ExportOptions, theme: Theme, 
         },
         heading1: {
           run: { font: theme.font, size: 30, bold: true, color: "000000" },
-          paragraph: { spacing: { before: 720, after: 200, line: 276, lineRule: "auto" }, keepNext: true, keepLines: true },
+          paragraph: { indent: { left: ptToTwip(parseFloat(theme.headings.get(1)?.indent ?? "0")) }, spacing: { before: 720, after: 200, line: 276, lineRule: "auto" }, keepNext: true, keepLines: true },
         },
         heading2: {
           run: { font: theme.font, size: 22, bold: true, color: "000000" },
-          paragraph: { spacing: { before: 240, after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
+          paragraph: { indent: { left: ptToTwip(parseFloat(theme.headings.get(2)?.indent ?? "0")) }, spacing: { before: 240, after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
         },
         heading3: {
           run: { font: theme.font, size: 22, bold: true, color: "000000" },
-          paragraph: { spacing: { after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
+          paragraph: { indent: { left: ptToTwip(parseFloat(theme.headings.get(3)?.indent ?? "0")) }, spacing: { after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
         },
         heading4: {
           run: { font: theme.font, size: 22, bold: true, color: "000000" },
-          paragraph: { spacing: { after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
+          paragraph: { indent: { left: ptToTwip(parseFloat(theme.headings.get(4)?.indent ?? "0")) }, spacing: { after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
         },
         heading5: {
           run: { font: theme.font, size: 22, bold: true, color: "000000" },
-          paragraph: { indent: { left: 360 }, spacing: { after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
+          paragraph: { indent: { left: ptToTwip(parseFloat(theme.headings.get(5)?.indent ?? "0")) }, spacing: { after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
         },
         heading6: {
           run: { font: theme.font, size: 22, bold: true, color: "000000" },
-          paragraph: { indent: { left: 720 }, spacing: { after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
+          paragraph: { indent: { left: ptToTwip(parseFloat(theme.headings.get(6)?.indent ?? "0")) }, spacing: { after: 120, line: 240, lineRule: "exact" }, keepNext: true, keepLines: true },
         },
       },
       paragraphStyles: [
+        {
+          id: "TdocDocumentTitle", name: "Заголовок документа", basedOn: "Normal", next: "Normal",
+          run: { font: theme.font, size: 30, bold: true, color: "000000" },
+          paragraph: { spacing: { before: 720, after: 200, line: 276, lineRule: "auto" }, keepNext: true, keepLines: true },
+        },
         {
           id: "TdocBody", name: "Текст сплошной", basedOn: "Normal", next: "Normal",
           run: { font: theme.font, size: ptToHalfPoint(theme.fontSize), color: theme.color.replace("#", "") },
@@ -1534,6 +1538,25 @@ async function htmlToDocxBlocks(html: string, doc: Doc, includeImages: boolean, 
   return result
 }
 
+function safeExternalHref(value: string, doc: Doc): string | undefined {
+  // Some source pages contain malformed HTML copied into Markdown link targets.
+  // Never write markup fragments or unsupported schemes into DOCX relationships.
+  const cleaned = value.trim()
+    .replace(/<[^>]*$/s, "")
+    .replace(/<span\\b[\\s\\S]*$/i, "")
+    .replace(/&lt;span\\b[\\s\\S]*$/i, "")
+    .trim()
+  if (!cleaned) return undefined
+  try {
+    const base = new URL(doc.url, location.origin)
+    const resolved = new URL(cleaned, base)
+    if (!["http:", "https:", "mailto:", "tel:"].includes(resolved.protocol)) return undefined
+    return resolved.href
+  } catch {
+    return undefined
+  }
+}
+
 async function inlineRuns(
   node: Element, doc: Doc, includeImages: boolean, includeRootBookmark = false,
   maxImageWidthPx = 624, textOverrides?: { bold?: boolean; color?: string },
@@ -1567,8 +1590,9 @@ async function inlineRuns(
       const text = current.textContent ?? href
       if (/^#tdoc_/i.test(href)) runs.push(new InternalHyperlink({ anchor: href.slice(1), children: [new TextRun({ text, color: "0563C1", underline: {} })] }))
       else {
-        const externalHref = href.startsWith("#") ? new URL(href, new URL(doc.url, location.origin)).href : href
-        runs.push(new ExternalHyperlink({ link: externalHref, children: [new TextRun({ text, color: "0563C1", underline: {} })] }))
+        const externalHref = safeExternalHref(href, doc)
+        if (externalHref) runs.push(new ExternalHyperlink({ link: externalHref, children: [new TextRun({ text, color: "0563C1", underline: {} })] }))
+        else runs.push(new TextRun({ text }))
       }
       return
     }
@@ -1790,18 +1814,21 @@ async function imageDimensions(bytes: Uint8Array, mime: string): Promise<{ width
 }
 
 const PDF_ENGINE_BRIDGE_URL = "https://semsig13-tech.github.io/quartz-export-pdf-engine/bridge.html"
+const PDF_ENGINE_ORIGIN = new URL(PDF_ENGINE_BRIDGE_URL).origin
 
 async function exportPdf(
   docs: Doc[], options: ExportOptions, theme: Theme, links: LinkContext,
   previewWindow: Window,
 ) {
   // Always convert the exact intermediate DOCX produced by the Word export path.
+  renderPdfProgress(previewWindow, "Подготавливаем документ Word…")
   const docxBlob = await buildDocxBlob(docs, options, theme, links)
-  const pdfBlob = await convertDocxToPdf(docxBlob, makeFilename(docs, "docx"))
+  renderPdfProgress(previewWindow, "Документ подготовлен. Запускаем PDF-конвертер…")
+  const pdfBlob = await convertDocxToPdf(docxBlob, makeFilename(docs, "docx"), (stage) => renderPdfProgress(previewWindow, stage))
   showPdfPreview(previewWindow, pdfBlob, makeFilename(docs, "pdf"))
 }
 
-async function convertDocxToPdf(docx: Blob, filename: string): Promise<Blob> {
+async function convertDocxToPdf(docx: Blob, filename: string, onStage: (message: string) => void = () => {}): Promise<Blob> {
   const iframe = document.createElement("iframe")
   iframe.title = "TDOC PDF conversion engine"
   iframe.style.display = "none"
@@ -1822,21 +1849,45 @@ async function convertDocxToPdf(docx: Blob, filename: string): Promise<Blob> {
     }
     const timer = window.setTimeout(() => finish(reject, new Error("Истекло время ожидания конвертации PDF. Проверьте подключение к движку и повторите попытку.")), 10 * 60 * 1000)
     const onMessage = (event: MessageEvent) => {
-      if (event.source !== iframe.contentWindow || event.origin !== location.origin || !event.data) return
+      if (event.source !== iframe.contentWindow || event.origin !== PDF_ENGINE_ORIGIN || !event.data) return
       const data = event.data
       if (data.type === "tdoc-pdf-ready") {
-        iframe.contentWindow?.postMessage({ type: "tdoc-pdf-convert", id, name: filename, bytes }, "*", [bytes])
+        onStage("Конвертер готов. Передаём ему документ…")
+        iframe.contentWindow?.postMessage({ type: "tdoc-pdf-convert", id, name: filename, bytes }, PDF_ENGINE_ORIGIN, [bytes])
       } else if (data.type === "tdoc-pdf-result" && data.id === id) {
+        onStage("PDF сформирован. Открываем предпросмотр…")
         finish(resolve, new Blob([data.bytes], { type: "application/pdf" }))
       } else if (data.type === "tdoc-pdf-error" && data.id === id) {
         finish(reject, new Error(data.error || "LibreOffice не смог преобразовать DOCX в PDF."))
       }
     }
     window.addEventListener("message", onMessage)
+    onStage("LibreOffice преобразует документ в PDF. Это может занять некоторое время…")
     iframe.src = PDF_ENGINE_BRIDGE_URL
     document.body.appendChild(iframe)
     iframe.addEventListener("error", () => finish(reject, new Error("Не удалось загрузить PDF-движок. Проверьте доступность GitHub Pages.")), { once: true })
   })
+}
+
+function renderPdfProgress(previewWindow: Window, message: string) {
+  if (previewWindow.closed) return
+  const doc = previewWindow.document
+  if (!doc.getElementById("tdoc-pdf-progress")) {
+    doc.open()
+    doc.write(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Формирование PDF</title><style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f5f6;color:#26332f;font:16px Arial,sans-serif}
+main{width:min(560px,calc(100% - 40px));padding:32px;background:#fff;border:1px solid #dce4e0;border-radius:14px;box-shadow:0 12px 36px #193b2d12}
+h1{font-size:21px;margin:0 0 18px}p{line-height:1.55;color:#58665f;margin:0}
+.track{height:7px;margin:24px 0 14px;background:#e7eeea;border-radius:9px;overflow:hidden}
+.bar{height:100%;width:35%;background:#33856E;border-radius:9px;animation:tdoc-progress 1.4s ease-in-out infinite alternate}
+@keyframes tdoc-progress{from{transform:translateX(-20%)}to{transform:translateX(190%)}}
+small{color:#7a8781}
+</style></head><body><main id="tdoc-pdf-progress"><h1>Формируем PDF-документ</h1><p id="tdoc-pdf-progress-status"></p><div class="track"><div class="bar"></div></div><small>Пожалуйста, не закрывайте это окно.</small></main></body></html>`)
+    doc.close()
+  }
+  const status = doc.getElementById("tdoc-pdf-progress-status")
+  if (status) status.textContent = message
 }
 
 function showPdfPreview(previewWindow: Window, pdf: Blob, filename: string) {
@@ -1862,7 +1913,7 @@ document.getElementById("close").addEventListener("click",()=>window.close());
 window.addEventListener("beforeunload",()=>URL.revokeObjectURL(pdfUrl));
 </script></body></html>`
   previewWindow.document.open()
-        previewWindow.document.write("<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><title>PDF формируется...</title></head><body style=\"font:16px Arial,sans-serif;padding:24px\">PDF формируется...</body></html>")
+  previewWindow.document.write(html)
   previewWindow.document.close()
 }
 
