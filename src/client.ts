@@ -153,22 +153,15 @@ function mountButton(button: HTMLButtonElement, selector: string) {
   const controls = selectors.flatMap((s) => [...document.querySelectorAll(s)])
     .filter((el): el is HTMLElement => el instanceof HTMLElement && el.getClientRects().length > 0)
 
-  // Quartz groups toolbar components inside a .flex-component wrapper. Put
-  // the export row directly into that group so it participates in the same
-  // responsive layout as search, theme and reader-mode controls.
-  const toolbarGroup = controls
-    .map((el) => el.closest(".flex-component"))
-    .find((group): group is HTMLElement => Boolean(group) && controls.every((el) => group!.contains(el)))
-
-  // If the configured controls are not all in one Flex group, use their
-  // closest shared header. The header is a stable fallback across Quartz
-  // layouts and is preferable to changing the layout of #quartz-body/body.
+  // In Quartz, .flex-component can wrap an individual control (search,
+  // theme or reader mode), not the complete toolbar. Mounting the export row
+  // inside that wrapper constrains it to the wrapper's narrow width and makes
+  // the button render as a tall vertical block. Use the shared page header,
+  // which is the common layout container for the toolbar controls.
   const sharedHeader = controls
     .map((el) => el.closest("header"))
     .find((header): header is HTMLElement => Boolean(header) && controls.every((el) => header!.contains(el)))
-  // Prefer Quartz's explicit toolbar flex-group. Using the whole header first
-  // causes the export control to wrap below the toolbar on narrow screens.
-  const toolbarContainer = toolbarGroup ?? sharedHeader ?? document.querySelector<HTMLElement>("header")
+  const toolbarContainer = sharedHeader ?? document.querySelector<HTMLElement>("header")
 
   // Do not silently drop the button when a selector changes in a Quartz
   // update. A header fallback keeps the control visible until selectors are
