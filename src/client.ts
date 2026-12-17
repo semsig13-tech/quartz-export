@@ -162,19 +162,26 @@ function mountButton(button: HTMLButtonElement, selector: string) {
   const controls = selectors.flatMap((s) => [...document.querySelectorAll(s)])
     .filter((el): el is HTMLElement => el instanceof HTMLElement && el.getClientRects().length > 0)
 
-  // In Quartz, .flex-component can wrap an individual control (search,
-  // theme or reader mode), not the complete toolbar. Mounting the export row
-  // inside that wrapper constrains it to the wrapper's narrow width and makes
-  // the button render as a tall vertical block. Use the shared page header,
-  // which is the common layout container for the toolbar controls.
-  const sharedHeader = controls
-    .map((el) => el.closest("header"))
-    .find((header): header is HTMLElement => Boolean(header) && controls.every((el) => header!.contains(el)))
-  const toolbarContainer = sharedHeader ?? document.querySelector<HTMLElement>("header")
+  // Quartz groups the search, theme and reader controls in a Flex component.
+  // Find the nearest .flex-component ancestor shared by ALL selected controls;
+  // using closest() on a single control would select its narrow item wrapper.
+  const toolbarGroup = controls
+    .flatMap((el) => {
+      const ancestors: HTMLElement[] = []
+      let parent = el.parentElement
+      while (parent && parent !== document.body) {
+        if (parent.classList.contains("flex-component")) ancestors.push(parent)
+        parent = parent.parentElement
+      }
+      return ancestors
+    })
+    .find((group) => controls.every((el) => group.contains(el)))
 
-  // Do not silently drop the button when a selector changes in a Quartz
-  // update. A header fallback keeps the control visible until selectors are
-  // corrected, while never assigning toolbar styles to body or html.
+  // Keep a defensive fallback for Quartz layouts without a toolbar group.
+  // In the normal TDOC layout the common Flex group is always selected.
+  const toolbarContainer = toolbarGroup ?? controls[0]?.closest<HTMLElement>("header") ?? document.querySelector<HTMLElement>("header")
+
+  // Do not silently drop the button if a future Quartz layout changes.
   if (!toolbarContainer) {
     console.warn("TDOC Export: no toolbar/header found; export button was not mounted.")
     return
@@ -200,7 +207,7 @@ function injectStyles() {
   style.id = "tdoc-export-styles"
   style.textContent = `
     #tdoc-export-toolbar{display:flex !important;flex-direction:row !important;flex-wrap:wrap !important;
-      align-items:center;box-sizing:border-box;width:100% !important;max-width:100% !important;min-width:0}
+      align-items:center;align-content:flex-start;box-sizing:border-box;width:100% !important;max-width:100% !important;min-width:0}
     #tdoc-export-toolbar > #tdoc-export-row{display:flex !important;position:relative;
       box-sizing:border-box;width:100% !important;max-width:100% !important;min-width:100% !important;
       flex:0 0 100% !important;align-self:stretch;order:999;margin:.5rem 0 0}
