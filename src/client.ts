@@ -140,6 +140,15 @@ async function boot(cfg: NonNullable<typeof config>) {
     }
   })
   mountButton(button, cfg.toolbarSelector)
+
+  // Quartz SPA navigation patches document.body with micromorph. The
+  // MutationObserver usually sees the replacement, but an explicit nav hook
+  // makes toolbar restoration deterministic after the new DOM is in place.
+  const remountAfterNavigation = () => {
+    requestAnimationFrame(() => mountButton(button, cfg.toolbarSelector))
+  }
+  document.addEventListener("nav", remountAfterNavigation)
+
   const observer = new MutationObserver(() => mountButton(button, cfg.toolbarSelector))
   observer.observe(document.body, { childList: true, subtree: true })
 }
